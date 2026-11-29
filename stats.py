@@ -6,7 +6,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 import config as cfg
 import db
-from ui import BTN_CHECKED, BTN_STATS
+from ui import BTN_CHECKED, BTN_PROFILE, BTN_RANKING, BTN_STATS
 
 router = Router()
 MAX_LEN = 3900
@@ -104,19 +104,29 @@ def view_tasks(snap: dict) -> str:
     return _cut("\n".join(out).rstrip())
 
 
+def ranked(snap: dict) -> list[dict]:
+    """Reyting: yig'ilgan ball bo'yicha (teng bo'lsa o'rtacha baho, so'ng ism)."""
+    r = [s for s in snap["students"] if s["graded"]]
+    r.sort(key=lambda s: (-s["points"], -(s["avg"] or 0), s["full_name"]))
+    return r
+
+
+def fmt_pts(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:.1f}"
+
+
 def view_top(snap: dict) -> str:
-    ranked = [s for s in snap["students"] if s["avg"] is not None]
-    if not ranked:
+    rk = ranked(snap)
+    if not rk:
         return "🏆 Reyting\n\nHali baholangan ish yo'q."
-    ranked.sort(key=lambda s: (-s["avg"], -s["submitted"], s["full_name"]))
-    out = ["🏆 Reyting (o'rtacha baho bo'yicha)", ""]
-    for i, s in enumerate(ranked[:15], 1):
+    out = ["🏆 Reyting (yig'ilgan ball bo'yicha)", ""]
+    for i, s in enumerate(rk[:15], 1):
         mark = MEDALS[i - 1] if i <= 3 else f"{i}."
-        out.append(f"{mark} {s['full_name']}  ⭐ {fmt_avg(s['avg'])}  ·  {s['submitted']} ta ish")
-    rest = len(ranked) - 15
+        out.append(f"{mark} {s['full_name']}  ⭐ {fmt_pts(s['points'])} ball  ·  o'rtacha {fmt_avg(s['avg'])}  ·  {s['graded']} ta ish")
+    rest = len(rk) - 15
     if rest > 0:
         out.append(f"… va yana {rest} ta o'quvchi")
-    nograde = len(snap["students"]) - len(ranked)
+    nograde = len(snap["students"]) - len(rk)
     if nograde:
         out += ["", f"Hali bahosi yo'q: {nograde} ta o'quvchi"]
     return _cut("\n".join(out))
@@ -233,3 +243,63 @@ async def checked_tab(cb: CallbackQuery):
         await cb.answer()
     except Exception:
         await cb.answer("O'zgarish yo'q")
+
+
+# ======================= O'quvchi: profil va reyting =======================
+def profile_text(user, rows) -> str:
+    sm = db.student_summary(user.id)
+    seen, latest = set(), []
+    for r in rows:  # rows: yangisi birinchi; har bir vazifa uchun faqat oxirgi topshiriq
+        if r["task_id"] not in seen:
+            seen.add(r["task_id"])
+            latest.append(r)
+    rows = latest
+    out = [f"👤 {user.full_name}", ""]
+    out.append(f"⭐ Yig'ilgan ball: {fmt_pts(sm['points'])}")
+    if sm["graded"]:
+        out.append(f"📈 O'rtacha baho: {fmt_avg(sm['avg'])}/10  ({sm['graded']} ta baholangan ish)")
+        out.append(f"🏅 Reytingda: {sm['rank']}-o'rin ({sm['ranked_total']} o'quvchidan)")
+    else:
+        out.append("📈 Hali baholangan ish yo'q")
+    out.append(f"📚 Topshirilgan: {sm['submitted']}/{sm['total_tasks']} vazifa")
+    pend = sum(1 for r in rows if r["status"] == "pending")
+    redo = sum(1 for r in rows if r["status"] == "redo")
+    if pend or redo:
+        out.append("  " + "  ".join(x for x in (f"⏳ tekshirilmoqda: {pend}" if pend else "", f"🔁 qaytarilgan: {redo}" if redo else "") if x))
+    if sm["active_missing"]:
+        out.append("⚠️ Topshirilmagan: " + ", ".join(sm["active_missing"][:5]))
+    graded = [r for r in rows if r["status"] == "graded"]
+    if graded:
+        out += ["", "Ishlar bo'yicha ballar:"]
+        out += [f"• {r['task_title']} – {r['grade']}/10" for r in graded[:15]]
+    return _cut("\n".join(out))
+
+
+@router.message(F.text == BTN_PROFILE)
+@router.message(Command("profile"))
+async def my_profile(message: Message, state: FSMContext):
+    await state.clear()
+    u = message.from_user
+    db.upsert_user(u.id, u.full_name, u.username)
+    await message.answer(profile_text(u, db.user_results(u.id)))
+
+
+@router.message(F.text == BTN_RANKING, ~F.func(lambda m: cfg.is_admin(m.from_user.id)))
+async def student_ranking(message: Message, state: FSMContext):
+    await state.clear()
+    snap = db.stats_snapshot(cfg.ADMIN_IDS)
+    rk = ranked(snap)
+    if not rk:
+        await message.answer("🏆 Reyting\n\nHali baholangan ish yo'q.")
+        return
+    out = ["🏆 Reyting (yig'ilgan ball bo'yicha)", ""]
+    for i, s in enumerate(rk[:10], 1):
+        mark = MEDALS[i - 1] if i <= 3 else f"{i}."
+        me = "  👈 siz" if s["id"] == message.from_user.id else ""
+        out.append(f"{mark} {s['full_name']} – ⭐ {fmt_pts(s['points'])}{me}")
+    sm = db.student_summary(message.from_user.id)
+    if sm["rank"] and sm["rank"] > 10:
+        out += ["…", f"{sm['rank']}. Siz – ⭐ {fmt_pts(sm['points'])}"]
+    elif not sm["rank"]:
+        out += ["", "Siz hali reytingda yo'qsiz: birinchi bahoni kuting."]
+    await message.answer(_cut("\n".join(out)))

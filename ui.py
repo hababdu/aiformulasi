@@ -10,6 +10,8 @@ from aiogram.types import (
 # O'quvchi menyusi
 BTN_TASKS = "📚 Vazifalar"
 BTN_RESULTS = "📊 Natijalarim"
+BTN_PROFILE = "👤 Profilim"
+BTN_RANKING = "🏆 Reyting"
 
 # O'qituvchi menyusi
 BTN_NEWTASK = "➕ Yangi vazifa"
@@ -24,6 +26,8 @@ BTN_CHECKED = "✅ Tekshirilganlar"
 MENU_BUTTONS = (
     BTN_TASKS,
     BTN_RESULTS,
+    BTN_PROFILE,
+    BTN_RANKING,
     BTN_NEWTASK,
     BTN_ADMIN_TASKS,
     BTN_PENDING,
@@ -45,7 +49,10 @@ TEXT_OR_SKIP = ~F.text.startswith("/") | F.text.in_(("/skip",))
 
 def student_menu() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=BTN_TASKS), KeyboardButton(text=BTN_RESULTS)]],
+        keyboard=[
+            [KeyboardButton(text=BTN_TASKS), KeyboardButton(text=BTN_RESULTS)],
+            [KeyboardButton(text=BTN_PROFILE), KeyboardButton(text=BTN_RANKING)],
+        ],
         resize_keyboard=True,
     )
 

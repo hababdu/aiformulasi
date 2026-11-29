@@ -34,6 +34,8 @@ Eski buyruqlar (`/newtask`, `/tasks`, `/pending`, `/close <id>`, `/students`, `/
 **O'quvchi:**
 - `/start` bosib ro'yxatdan o'tadi
 - «📚 Vazifalar» → vazifani tanlab «📤 Topshirish»
+- «👤 Profilim» – yig'ilgan ball (baholangan ishlar ballari yig'indisi), o'rtacha baho, reytingdagi o'rni va har bir ish bo'yicha ballar
+- «🏆 Reyting» – eng ko'p ball yig'ganlar (o'z o'rningiz bilan)
 - «📊 Natijalarim» – topshirgan ishlar soni, o'rtacha baho, baholar va izohlar
 
 ## Eslatma

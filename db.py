@@ -329,6 +329,9 @@ def stats_snapshot(exclude=()) -> dict:
         mine = [s for s in subs if s["user_id"] == st["id"]]
         st["submitted"] = len(mine)
         st["avg"] = avg(s["num"] for s in mine)
+        nums = [s["num"] for s in mine if s["num"] is not None]
+        st["points"] = sum(nums)  # yig'ilgan ball: baholangan ishlar ballari yig'indisi
+        st["graded"] = len(nums)
     return {
         "students": students,
         "tasks": tasks,
@@ -343,9 +346,18 @@ def student_summary(user_id: int) -> dict:
     active = [t for t in snap["tasks"] if t["active"]]
     me = next((s for s in snap["students"] if s["id"] == user_id), None)
     done = {s["task_id"] for s in snap["subs"] if s["user_id"] == user_id}
+    points = me["points"] if me else 0
+    graded = me["graded"] if me else 0
+    rank = None
+    if graded:
+        rank = 1 + sum(1 for st in snap["students"] if st["graded"] and st["points"] > points)
     return {
         "submitted": me["submitted"] if me else 0,
         "avg": me["avg"] if me else None,
+        "points": points,
+        "graded": graded,
+        "rank": rank,
+        "ranked_total": sum(1 for st in snap["students"] if st["graded"]),
         "total_tasks": len(snap["tasks"]),
         "active_missing": [t["title"] for t in active if t["id"] not in done],
     }

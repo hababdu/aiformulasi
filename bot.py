@@ -423,6 +423,8 @@ async def finish_review(bot: Bot, chat_id: int, state: FSMContext, comment: str 
         db.review_submission(s["id"], "graded", grade, comment)
         text = f"✅ «{s['task_title']}» vazifangiz tekshirildi.\nBaho: {grade}/10"
         redo_kb = None
+        total = db.student_summary(s["user_id"])["points"]
+        text += f"\n⭐ Jami ballingiz: {int(total) if float(total).is_integer() else total}"
     if comment and grade != "redo":
         text += f"\n💬 Izoh: {comment}"
     archive.fire(archive.log_review(bot, s["id"]))
