@@ -410,7 +410,7 @@ function swap(html, meta, dir) {
   if (top) top.classList.add("over");
   neu.animate(inKf, opt); neu.style.willChange = "transform, opacity";
   const out = old.animate(outKf, opt);
-  const done = () => { old.remove(); neu.style.willChange = ""; neu.classList.remove("over"); };
+  const done = () => { old.remove(); neu.getAnimations().forEach((an) => an.cancel()); neu.style.willChange = ""; neu.classList.remove("over"); };
   out.onfinish = done; out.oncancel = done;
   return neu;
 }
