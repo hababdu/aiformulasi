@@ -5,6 +5,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 
 # O'quvchi menyusi
@@ -47,9 +48,23 @@ NOT_CMD = ~F.text.startswith("/")
 TEXT_OR_SKIP = ~F.text.startswith("/") | F.text.in_(("/skip",))
 
 
+BTN_APP = "📱 Ilova"
+WEBAPP_URL: str | None = None
+
+
+def set_webapp_url(url: str | None) -> None:
+    global WEBAPP_URL
+    WEBAPP_URL = url
+
+
+def _app_row() -> list[list[KeyboardButton]]:
+    """Mini App tugmasi (manzil bo'lmasa, masalan lokal ishga tushirishda, ko'rsatilmaydi)."""
+    return [[KeyboardButton(text=BTN_APP, web_app=WebAppInfo(url=WEBAPP_URL))]] if WEBAPP_URL else []
+
+
 def student_menu() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[
+        keyboard=_app_row() + [
             [KeyboardButton(text=BTN_TASKS), KeyboardButton(text=BTN_RESULTS)],
             [KeyboardButton(text=BTN_PROFILE), KeyboardButton(text=BTN_RANKING)],
         ],
@@ -59,7 +74,7 @@ def student_menu() -> ReplyKeyboardMarkup:
 
 def admin_menu() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[
+        keyboard=_app_row() + [
             [KeyboardButton(text=BTN_NEWTASK), KeyboardButton(text=BTN_ADMIN_TASKS)],
             [KeyboardButton(text=BTN_PENDING), KeyboardButton(text=BTN_CHECKED)],
             [KeyboardButton(text=BTN_STATS), KeyboardButton(text=BTN_STUDENTS)],

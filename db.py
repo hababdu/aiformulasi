@@ -288,7 +288,7 @@ def _num(grade) -> float | None:
 def stats_snapshot(exclude=()) -> dict:
     """Statistika uchun hamma narsa bir joyda.
 
-    O'quvchi = botga /start bosgan yoki guruh a'zosi (o'qituvchilar chiqarib tashlanadi).
+    O'quvchi = botga yoki Mini App'ga kirgan yoki guruh a'zosi bo'lgan har kim (o'qituvchilar chiqarib tashlanadi).
     Har bir (vazifa, o'quvchi) juftligi uchun faqat OXIRGI topshiriq hisoblanadi.
     """
     exclude = set(exclude)
@@ -296,7 +296,7 @@ def stats_snapshot(exclude=()) -> dict:
         students = [
             dict(r)
             for r in c.execute(
-                "SELECT id, full_name, username FROM users WHERE started=1 OR in_group=1 ORDER BY full_name"
+                "SELECT id, full_name, username FROM users ORDER BY full_name"
             )
             if r["id"] not in exclude
         ]
@@ -382,3 +382,26 @@ def checked_submissions(kind: str, limit: int, offset: int) -> tuple[list, int]:
             (limit, offset),
         ).fetchall()
     return rows, total
+
+
+def task_submissions(task_id: int) -> list:
+    """Vazifa bo'yicha o'quvchilarning oxirgi topshiriqlari (o'qituvchi ko'rinishi uchun)."""
+    with closing(_conn()) as c:
+        return c.execute(
+            """SELECT s.id, s.status, s.grade, s.comment, s.content_type, s.created_at,
+                      u.full_name, u.username
+               FROM submissions s JOIN users u ON u.id = s.user_id
+               WHERE s.task_id=? AND s.id IN (SELECT MAX(id) FROM submissions
+                                              WHERE task_id=? GROUP BY user_id)
+               ORDER BY s.id DESC""",
+            (task_id, task_id),
+        ).fetchall()
+
+
+def user_task_submissions(task_id: int, user_id: int) -> list:
+    """O'quvchining shu vazifadagi hamma topshiriqlari (yangisi birinchi)."""
+    with closing(_conn()) as c:
+        return c.execute(
+            "SELECT * FROM submissions WHERE task_id=? AND user_id=? ORDER BY id DESC",
+            (task_id, user_id),
+        ).fetchall()

@@ -16,6 +16,19 @@ pip install -r requirements.txt
 python bot.py
 ```
 
+## Mini App
+
+Bot funksiyalarining hammasi Telegram Mini App'da ham bor: botdagi «📱 Ilova» tugmasi yoki chatning pastki chap
+burchagidagi «Ilova» tugmasi orqali ochiladi. Dizayn Telegram mavzusiga (yorug'/qorong'i, ranglar) moslashadi.
+Manzil: Render'da `RENDER_EXTERNAL_URL` + `/app` (yoki `WEBAPP_URL` muhit o'zgaruvchisi).
+
+- O'quvchi: vazifalar, topshirish (matn/rasm/fayl), profil va yig'ilgan ball, reyting
+- O'qituvchi: vazifalar va yangi vazifa, bittadan tekshirish (1–10 yoki izoh bilan qaytarish), tekshirilganlar,
+  statistika, o'quvchilar, zahira nusxa, kanal/guruh sozlamalari
+
+Server `initData` imzosini bot tokeni bilan tekshiradi (`webapp.py`), shuning uchun faqat Telegram orqali kirish mumkin.
+Fayllar yopiq kanalga (u ulanmagan bo'lsa, o'qituvchiga ovozsiz) yuklanib, Telegram `file_id` si bazada saqlanadi.
+
 ## Foydalanish
 
 **O'qituvchi** (`ADMIN_IDS` dagi akkauntlar) pastdagi tugmalar bilan ishlaydi:

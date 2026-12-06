@@ -13,8 +13,10 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
+    MenuButtonWebApp,
     Message,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 from dotenv import load_dotenv
 
@@ -24,7 +26,10 @@ import config as cfg
 import db
 import keepalive
 import persist
+import service
 import stats
+import ui
+import webapp
 from ui import (
     BTN_ADMIN_TASKS,
     BTN_NEWTASK,
@@ -212,26 +217,9 @@ async def newtask_deadline_skip(cb: CallbackQuery, state: FSMContext, bot: Bot):
 async def finish_newtask(bot: Bot, chat_id: int, state: FSMContext, deadline: str | None):
     data = await state.get_data()
     await state.clear()
-    task_id = db.add_task(data["title"], data["description"], deadline)
-    archive.fire(archive.log_task(bot, task_id))
-    await bot.send_message(chat_id, f"✅ Vazifa #{task_id} yaratildi. O'quvchilarga yuborilmoqda...")
-
-    text = f"📢 Yangi vazifa!\n\n{data['title']}\n\n{data['description']}"
-    if deadline:
-        text += f"\n\n⏰ Muddat: {deadline}"
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="📤 Topshirish", callback_data=f"submit:{task_id}")]]
-    )
-    sent = 0
-    for uid in db.broadcast_ids(bool(cfg.group_id)):
-        if is_admin(uid):
-            continue
-        try:
-            await bot.send_message(uid, text, reply_markup=kb)
-            sent += 1
-        except Exception:
-            pass
-    await bot.send_message(chat_id, f"📨 {sent} ta o'quvchiga yuborildi.")
+    await bot.send_message(chat_id, "Vazifa yaratilmoqda, o'quvchilarga yuborilmoqda...")
+    task_id, sent = await service.create_task(bot, data["title"], data["description"], deadline)
+    await bot.send_message(chat_id, f"✅ Vazifa #{task_id} yaratildi.\n📨 {sent} ta o'quvchiga yuborildi.")
 
 
 # ======================= TEACHER: ro'yxatlar =======================
@@ -405,37 +393,15 @@ async def noop(cb: CallbackQuery):
 async def finish_review(bot: Bot, chat_id: int, state: FSMContext, comment: str | None):
     data = await state.get_data()
     await state.clear()
-    s = db.get_submission(data["sub_id"])
-    if not s or s["status"] != "pending":
+    status, delivered = await service.apply_review(bot, data["sub_id"], data["grade"], comment)
+    if status == "already":
         await bot.send_message(chat_id, "Bu ish allaqachon tekshirilgan.")
         return
-
-    grade = data["grade"]
-    if grade == "redo":
-        db.review_submission(s["id"], "redo", None, comment)
-        text = f"🔁 «{s['task_title']}» vazifangizni qayta topshiring."
-        if comment:
-            text += f"\n💬 O'qituvchi izohi: {comment}"
-        redo_kb = InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="📤 Qayta topshirish", callback_data=f"submit:{s['task_id']}")]]
-        )
-    else:
-        db.review_submission(s["id"], "graded", grade, comment)
-        text = f"✅ «{s['task_title']}» vazifangiz tekshirildi.\nBaho: {grade}/10"
-        redo_kb = None
-        total = db.student_summary(s["user_id"])["points"]
-        text += f"\n⭐ Jami ballingiz: {int(total) if float(total).is_integer() else total}"
-    if comment and grade != "redo":
-        text += f"\n💬 Izoh: {comment}"
-    archive.fire(archive.log_review(bot, s["id"]))
     if data.get("card_msg"):
-        await _mark_card(bot, data["card_chat"], data["card_msg"], db.get_submission(s["id"]))
-
-    try:
-        await bot.send_message(s["user_id"], text, reply_markup=redo_kb)
-        await bot.send_message(chat_id, "Natija o'quvchiga yuborildi ✅")
-    except Exception:
-        await bot.send_message(chat_id, "Saqlandi, lekin o'quvchiga xabar yuborib bo'lmadi.")
+        await _mark_card(bot, data["card_chat"], data["card_msg"], db.get_submission(data["sub_id"]))
+    await bot.send_message(
+        chat_id, "Natija o'quvchiga yuborildi ✅" if delivered else "Saqlandi, lekin o'quvchiga xabar yuborib bo'lmadi."
+    )
     await send_next_pending(bot, chat_id, after_review=True)  # keyingi ish
 
 
@@ -577,8 +543,10 @@ async def main():
     if not ADMIN_IDS:
         logging.warning("ADMIN_IDS bo'sh – o'qituvchi aniqlanmaydi!")
     # HTTP server avval ishga tushadi: Render portni tezda topishi kerak.
-    runner = await keepalive.start_server()
     bot = Bot(BOT_TOKEN)
+    runner = await keepalive.start_server(lambda app: webapp.setup(app, bot))
+    url = webapp.webapp_url()
+    ui.set_webapp_url(url)
     try:
         await bot.delete_my_commands()  # buyruqlar o'rniga tugmalar ishlatiladi
     except Exception:
@@ -586,6 +554,14 @@ async def main():
     await cfg.load(bot)  # ulangan kanal/guruh ID lari admin chatidagi pin qilingan xabardan
     await persist.restore(bot)  # kanaldagi snapshotdan bazani tiklaydi
     db.init_db()
+    webapp.ready.set()  # Mini App API endi bazadan foydalana oladi
+    if url:
+        try:  # chatdagi pastki chap «Ilova» tugmasi
+            await bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(text="Ilova", web_app=WebAppInfo(url=url))
+            )
+        except Exception:
+            logging.warning("Menyu tugmasini o'rnatib bo'lmadi")
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(admin_setup.router)
     dp.include_router(stats.router)

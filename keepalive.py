@@ -19,8 +19,10 @@ async def _ok(request: web.Request) -> web.Response:
     return web.Response(text="ok")
 
 
-async def start_server() -> web.AppRunner:
-    app = web.Application()
+async def start_server(setup=None) -> web.AppRunner:
+    app = web.Application(client_max_size=20 * 1024 * 1024)
+    if setup:
+        setup(app)
     app.router.add_get("/", _ok)
     app.router.add_get("/health", _ok)
     runner = web.AppRunner(app)
