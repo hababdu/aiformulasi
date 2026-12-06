@@ -19,7 +19,7 @@ python bot.py
 ## Mini App
 
 Bot funksiyalarining hammasi Telegram Mini App'da ham bor: botdagi «📱 Ilova» tugmasi yoki chatning pastki chap
-burchagidagi «Ilova» tugmasi orqali ochiladi. Dizayn Telegram mavzusiga (yorug'/qorong'i, ranglar) moslashadi.
+burchagidagi «Ilova» tugmasi orqali ochiladi. Dizayn Telegram mavzusiga (yorug'/qorong'i, ranglar) moslashadi. Sahifalar orasida sirpanuvchan o'tishlar bor; chapga/o'ngga surish bilan bo'limlar (tab va segmentlar) almashadi, ichki sahifada o'ngga surish — orqaga. Animatsiyani kamaytirish sozlamasi hisobga olinadi.
 Manzil: Render'da `RENDER_EXTERNAL_URL` + `/app` (yoki `WEBAPP_URL` muhit o'zgaruvchisi).
 
 - O'quvchi: vazifalar, topshirish (matn/rasm/fayl), profil va yig'ilgan ball, reyting

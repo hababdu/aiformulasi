@@ -7,7 +7,7 @@ let ME = null, token = 0, mainHandler = null, toastTimer = 0;
 /* ---------- yordamchilar ---------- */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (n) => (n == null ? "–" : Number.isInteger(n) ? String(n) : (Math.round(n * 10) / 10).toFixed(1));
-const bar = (a, b) => { const p = b ? Math.round((100 * a) / b) : 0; return `<div class="bar"><i style="width:${p}%"></i></div>`; };
+const bar = (a, b) => { const p = b ? Math.round((100 * a) / b) : 0; return `<div class="bar"><i style="width:0" data-w="${p}"></i></div>`; };
 const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
 const haptic = (k = "light") => { try { tg.HapticFeedback.impactOccurred(k); } catch (_) {} };
 const notify = (k) => { try { tg.HapticFeedback.notificationOccurred(k); } catch (_) {} };
@@ -40,7 +40,7 @@ function cell({ href, icon, color, title, sub, val, chev = true, cls = "", wrap 
 }
 const section = (title, inner, note) => (inner ? `${title ? `<div class="section-title">${esc(title)}</div>` : ""}<div class="section">${inner}</div>${note ? `<div class="section-note">${note}</div>` : ""}` : "");
 const empty = (emoji, t, s = "") => `<div class="empty"><div class="big">${emoji}</div><b>${esc(t)}</b>${esc(s)}</div>`;
-const seg = (items, cur) => `<div class="seg">${items.map(([k, label, href]) => `<a href="${href}" class="${k === cur ? "on" : ""}">${label}</a>`).join("")}</div>`;
+const seg = (items, cur, key) => `<div class="seg" data-key="${key}">${items.map(([k, label, href]) => `<a href="${href}" class="${k === cur ? "on" : ""}">${label}</a>`).join("")}</div>`;
 function pill(s) {
   if (!s) return '<span class="pill blue">Yangi</span>';
   if (s.status === "graded") return `<span class="pill green">${esc(s.grade)}/10</span>`;
@@ -87,7 +87,6 @@ function clearMain() {
 }
 function progress(on) { try { on ? tg.MainButton.showProgress() : tg.MainButton.hideProgress(); } catch (_) {} const b = document.querySelector("#mainbtn .btn"); if (b) b.disabled = on; }
 function back(show) { try { show ? tg.BackButton.show() : tg.BackButton.hide(); } catch (_) {} }
-if (tg) { try { tg.BackButton.onClick(() => (history.length > 1 ? history.back() : (location.hash = "#/"))); } catch (_) {} }
 
 /* ---------- Tablar ---------- */
 function tabsFor(role, badge) {
@@ -98,11 +97,11 @@ function tabsFor(role, badge) {
 }
 function showTabs(active) {
   if (!ME) return;
-  $tabs.hidden = false; $app.classList.remove("no-tabs");
+  $tabs.hidden = false; $tabs.classList.remove("hide"); $app.classList.remove("no-tabs");
   if (!$tabs.dataset.role) { $tabs.dataset.role = ME.admin ? "admin" : "user"; $tabs.innerHTML = tabsFor(ME.admin ? "admin" : "user", ME.pending); }
   $tabs.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.tab === active));
 }
-function hideTabs() { $tabs.hidden = true; $app.classList.add("no-tabs"); }
+function hideTabs() { $tabs.classList.add("hide"); $app.classList.add("no-tabs"); }
 function setBadge(n) { ME.pending = n; if ($tabs.dataset.role) $tabs.innerHTML = tabsFor(ME.admin ? "admin" : "user", n), showTabs(currentTab); }
 let currentTab = "tasks";
 
@@ -190,7 +189,7 @@ async function adminTasks() {
   const { tasks } = await api("/tasks");
   const act = tasks.filter((t) => t.active), done = tasks.filter((t) => !t.active);
   const row = (t) => cell({ href: "#/task/" + t.id, title: esc(t.title), wrap: true,
-    sub: `<div class="bar" style="margin:6px 0 4px"><i style="width:${pct(t.submitted, t.students)}%"></i></div>${t.submitted}/${t.students} topshirdi${t.pending ? ` · <span style="color:var(--orange)">${t.pending} ta tekshirilmagan</span>` : ""}`, chev: true });
+    sub: `<div class="bar" style="margin:6px 0 4px"><i style="width:0" data-w="${pct(t.submitted, t.students)}"></i></div>${t.submitted}/${t.students} topshirdi${t.pending ? ` · <span style="color:var(--orange)">${t.pending} ta tekshirilmagan</span>` : ""}`, chev: true });
   return section("", cell({ href: "#/new", icon: "plus", color: "var(--button)", title: '<span style="color:var(--link)">Yangi vazifa</span>' })) +
     section("Faol vazifalar", act.map(row).join("")) + section("Yopilgan", done.slice(0, 10).map((t) => cell({ href: "#/task/" + t.id, title: esc(t.title), val: `${t.submitted}/${t.students}` })).join("")) +
     (tasks.length ? "" : empty("📋", "Vazifa yo'q", "«Yangi vazifa» tugmasi bilan birinchisini bering"));
@@ -257,7 +256,7 @@ function wireReview(it, onDone) {
 }
 
 async function reviewTab(kind = "pending", page = 0) {
-  const tabs = seg([["pending", "Kutilmoqda", "#/review"], ["graded", "Baholangan", "#/review/graded"], ["redo", "Qaytarilgan", "#/review/redo"]], kind);
+  const tabs = seg([["pending", "Kutilmoqda", "#/review"], ["graded", "Baholangan", "#/review/graded"], ["redo", "Qaytarilgan", "#/review/redo"]], kind, "review");
   if (kind !== "pending") {
     const r = await api(`/checked?kind=${kind}&page=${page}`);
     const list = r.items.map((i) => cell({ href: "#/review/" + i.id, title: esc(i.who), sub: esc(i.task) + (i.comment ? " · 💬 " + esc(i.comment) : ""), val: kind === "graded" ? `<span class="pill green">${esc(i.grade)}/10</span>` : '<span class="pill red">Qaytarilgan</span>', wrap: true })).join("");
@@ -269,7 +268,7 @@ async function reviewTab(kind = "pending", page = 0) {
   const html = tabs + `<div class="section-title">Navbatda yana ${p.left} ta</div>` + reviewCard(p.item) + gradeUI();
   return { html, after: () => {
     loadImg(p.item.id);
-    wireReview(p.item, () => { clearMain(); route(); });
+    wireReview(p.item, () => { clearMain(); route("next"); });
     document.querySelector('[data-action="redo"]').onclick = () => reviewState.send("redo");
   } };
 }
@@ -286,10 +285,10 @@ async function reviewOne(id) {
 
 async function statsPage(tab = "home") {
   const s = await api("/stats");
-  const tabs = seg([["home", "Umumiy", "#/stats"], ["tasks", "Vazifalar", "#/stats/tasks"], ["top", "Reyting", "#/stats/top"], ["missing", "Topshirmagan", "#/stats/missing"]], tab);
+  const tabs = seg([["home", "Umumiy", "#/stats"], ["tasks", "Vazifalar", "#/stats/tasks"], ["top", "Reyting", "#/stats/top"], ["missing", "Topshirmagan", "#/stats/missing"]], tab, "stats");
   if (tab === "tasks") {
     return tabs + (section("Vazifalar bo'yicha", s.tasks.slice(0, 10).map((t) => cell({ title: `${t.active ? "🟢" : "🔒"} ${esc(t.title)}`, wrap: true, chev: false,
-      sub: `<div class="bar" style="margin:6px 0 4px"><i style="width:${pct(t.submitted, s.students)}%"></i></div>${t.submitted}/${s.students} (${pct(t.submitted, s.students)}%)${t.avg != null ? " · ⭐ " + fmt(t.avg) : ""}${t.pending ? " · ⏳ " + t.pending : ""}${t.redo ? " · 🔁 " + t.redo : ""}` })).join("")) || empty("📚", "Vazifa yo'q"));
+      sub: `<div class="bar" style="margin:6px 0 4px"><i style="width:0" data-w="${pct(t.submitted, s.students)}"></i></div>${t.submitted}/${s.students} (${pct(t.submitted, s.students)}%)${t.avg != null ? " · ⭐ " + fmt(t.avg) : ""}${t.pending ? " · ⏳ " + t.pending : ""}${t.redo ? " · 🔁 " + t.redo : ""}` })).join("")) || empty("📚", "Vazifa yo'q"));
   }
   if (tab === "top") {
     return tabs + (section("Yig'ilgan ball bo'yicha", s.top.slice(0, 30).map((x) => `<div class="cell"><span class="place ${x.place > 3 ? "num" : ""}">${x.place <= 3 ? MEDAL[x.place - 1] : x.place}</span><span class="body"><div class="title">${esc(x.name)}</div><div class="sub">O'rtacha ${fmt(x.avg)} · ${x.graded} ta ish</div></span><span class="val" style="color:var(--text);font-weight:600">${fmt(x.points)}</span></div>`).join("")) || empty("🏆", "Hali baholangan ish yo'q"));
@@ -328,14 +327,103 @@ async function settingsPage() {
       `<input id="gr" class="field" inputmode="numeric" placeholder="Guruh ID: -100…">` + cell({ action: "setgr", title: "Guruhni ulash", cls: "link center", chev: false }));
 }
 
-/* ---------- Marshrutlash ---------- */
-async function route() {
+/* ---------- Marshrutlash va o'tish animatsiyalari ---------- */
+const REDUCE = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const EASE = "cubic-bezier(.22,.8,.24,1)";
+const ROOTS = { admin: { "": 0, review: 1, stats: 2, more: 3 }, user: { "": 0, profile: 1, ranking: 2 } };
+const SEGS = { review: { graded: 1, redo: 2 }, stats: { tasks: 1, top: 2, missing: 3 } };
+let prevMeta = null, saved = {}, prevSeg = {};
+
+/* Manzildan: bo'lim (tab), chuqurlik (level), segment tartibi */
+function metaOf(h) {
+  const [, a = "", b = "", c = ""] = h.split("/");
+  const roots = ME && ME.admin ? ROOTS.admin : ROOTS.user;
+  const isId = /^\d+$/.test(b);
+  if (a === "submit") return { h, level: 2, tab: -1, seg: 0, key: "submit" };
+  if (["task", "new", "students", "settings"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
+  return { h, level: 0, tab: roots[a] ?? 0, seg: (SEGS[a] || {})[b] || 0, key: a };
+}
+/* Mantiqiy "orqaga" manzili: ilovadan chiqib ketmaydi */
+function parentOf(h) {
+  const [, a = "", b = ""] = h.split("/");
+  if (a === "submit") return "#/task/" + b;
+  if (a === "review" && /^\d+$/.test(b)) return "#/review";
+  if (a === "students" || a === "settings") return "#/more";
+  return "#/";
+}
+function goBack() { location.replace(parentOf(location.hash.slice(1) || "/")); }
+if (tg) { try { tg.BackButton.onClick(goBack); } catch (_) {} }
+
+function direction(prev, next, forced) {
+  if (!prev || REDUCE) return "none";
+  if (forced === "next") return "next";
+  if (next.level > prev.level) return "push";
+  if (next.level < prev.level) return "pop";
+  if (next.level === 0) {
+    if (next.tab !== prev.tab) return next.tab > prev.tab ? "tabL" : "tabR";
+    if (next.seg !== prev.seg) return next.seg > prev.seg ? "segL" : "segR";
+    return "fade";
+  }
+  return "fade";
+}
+const ANIM = {
+  push: [[{ transform: "translateX(100%)" }, { transform: "none" }], [{ transform: "none", opacity: 1 }, { transform: "translateX(-28%)", opacity: .55 }]],
+  pop: [[{ transform: "translateX(-28%)", opacity: .55 }, { transform: "none", opacity: 1 }], [{ transform: "none" }, { transform: "translateX(100%)" }]],
+  tabL: [[{ transform: "translateX(100%)" }, { transform: "none" }], [{ transform: "none" }, { transform: "translateX(-100%)" }]],
+  tabR: [[{ transform: "translateX(-100%)" }, { transform: "none" }], [{ transform: "none" }, { transform: "translateX(100%)" }]],
+  segL: [[{ transform: "translateX(36px)", opacity: 0 }, { transform: "none", opacity: 1 }], [{ opacity: 1 }, { opacity: 0 }]],
+  segR: [[{ transform: "translateX(-36px)", opacity: 0 }, { transform: "none", opacity: 1 }], [{ opacity: 1 }, { opacity: 0 }]],
+  next: [[{ transform: "translateX(64px)", opacity: 0 }, { transform: "none", opacity: 1 }], [{ transform: "none", opacity: 1 }, { transform: "translateX(-64px)", opacity: 0 }]],
+  fade: [[{ opacity: 0 }, { opacity: 1 }], [{ opacity: 1 }, { opacity: 0 }]],
+};
+const DUR = { push: 320, pop: 300, tabL: 280, tabR: 280, segL: 230, segR: 230, next: 260, fade: 180 };
+
+function enhance(root) {
+  root.querySelectorAll(".bar > i[data-w]").forEach((el) => requestAnimationFrame(() => requestAnimationFrame(() => (el.style.width = el.dataset.w + "%"))));
+  root.querySelectorAll(".section > .cell, .section > a.cell").forEach((el, i) => { if (i < 14) { el.style.setProperty("--i", i); el.classList.add("rise"); } });
+  root.querySelectorAll(".seg[data-key]").forEach((sg) => { // sirpanuvchan tanlov (iOS uslubida)
+    const on = sg.querySelector("a.on"); if (!on) return;
+    const th = document.createElement("i"); th.className = "thumb"; sg.prepend(th);
+    const to = { l: on.offsetLeft, w: on.offsetWidth }, from = prevSeg[sg.dataset.key];
+    th.style.cssText = `left:${(from || to).l}px;width:${(from || to).w}px`;
+    if (from && !REDUCE) { th.getBoundingClientRect(); th.style.transition = "left .28s " + EASE + ", width .28s " + EASE; requestAnimationFrame(() => (th.style.cssText += `;left:${to.l}px;width:${to.w}px`)); }
+    prevSeg[sg.dataset.key] = to;
+  });
+}
+
+function swap(html, meta, dir) {
+  const old = $app.querySelector(".page");
+  const neu = document.createElement("div"); neu.className = "page"; neu.innerHTML = html;
+  const sy = window.scrollY;
+  if (prevMeta) saved[prevMeta.h] = sy;
+  if (!old || dir === "none") { $app.innerHTML = ""; $app.appendChild(neu); window.scrollTo(0, 0); enhance(neu); return neu; }
+  old.style.cssText = `position:fixed;left:0;right:0;top:${12 - sy}px;pointer-events:none`;
+  old.classList.add("leaving");
+  // Eski sahifa animatsiya tugaguncha DOM da turadi: dublikat id va tugmalar yangi sahifaga xalaqit bermasin
+  old.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+  old.querySelectorAll("[data-action]").forEach((el) => el.removeAttribute("data-action"));
+  $app.appendChild(neu);
+  window.scrollTo(0, dir === "pop" ? saved[meta.h] || 0 : 0);
+  enhance(neu);
+  const [inKf, outKf] = ANIM[dir], opt = { duration: DUR[dir], easing: EASE, fill: "both" };
+  const top = dir === "pop" ? old : dir === "push" ? neu : null; // ustida suriladigan sahifa soya tashlaydi
+  if (top) top.classList.add("over");
+  neu.animate(inKf, opt); neu.style.willChange = "transform, opacity";
+  const out = old.animate(outKf, opt);
+  const done = () => { old.remove(); neu.style.willChange = ""; neu.classList.remove("over"); };
+  out.onfinish = done; out.oncancel = done;
+  return neu;
+}
+
+let loadTimer = 0;
+const $load = document.getElementById("loadbar");
+async function route(forced) {
   const my = ++token;
   clearMain();
   const h = (location.hash || "#/").slice(1) || "/";
   const [, a, b, c] = h.split("/");
+  clearTimeout(loadTimer); loadTimer = setTimeout(() => $load.classList.add("on"), 220);
   let tab = "tasks", out;
-  $app.innerHTML = '<div class="spin"></div>';
   try {
     if (!ME) { ME = await api("/me"); }
     const adm = ME.admin;
@@ -350,21 +438,44 @@ async function route() {
     else if (a === "more" && adm) { tab = "more"; out = await morePage(); }
     else if (a === "students" && adm) { out = await studentsPage(); }
     else if (a === "settings" && adm) { out = await settingsPage(); }
-    else { location.hash = "#/"; return; }
+    else { location.replace("#/"); return; }
   } catch (e) {
     if (my !== token) return;
-    $app.innerHTML = empty("⚠️", "Xatolik", e.message) + `<button class="btn secondary" onclick="location.reload()">Qayta urinish</button>`; hideTabs(); back(false); return;
+    clearTimeout(loadTimer); $load.classList.remove("on");
+    $app.innerHTML = `<div class="page">${empty("⚠️", "Xatolik", e.message)}<button class="btn secondary" onclick="location.reload()">Qayta urinish</button></div>`; hideTabs(); back(false); return;
   }
   if (my !== token) return;
-  const html = typeof out === "string" ? out : out.html;
-  $app.innerHTML = `<div class="fade">${html}</div>`;
+  clearTimeout(loadTimer); $load.classList.remove("on");
+  const meta = metaOf(h), dir = direction(prevMeta, meta, forced);
+  const tabless = meta.level > 0;
   currentTab = tab;
-  const tabless = ["task", "submit", "new", "students", "settings"].includes(a) || (a === "review" && b && !["graded", "redo"].includes(b));
   tabless ? hideTabs() : showTabs(tab);
   back(tabless);
+  swap(typeof out === "string" ? out : out.html, meta, dir);
+  prevMeta = meta;
   if (out.after) out.after();
-  window.scrollTo(0, 0);
 }
+
+/* ---------- Surish (swipe) orqali almashtirish ---------- */
+let tx = null;
+document.addEventListener("touchstart", (e) => {
+  if (e.touches.length !== 1 || (e.target.closest && e.target.closest("input, textarea, select, [data-noswipe]"))) { tx = null; return; }
+  const t = e.touches[0]; tx = { x: t.clientX, y: t.clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (!tx || !prevMeta || !ME) return;
+  const t = e.changedTouches[0], dx = t.clientX - tx.x, dy = t.clientY - tx.y, dt = Date.now() - tx.t; tx = null;
+  if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.7 || dt > 700) return;
+  const left = dx < 0;
+  if (prevMeta.level > 0) { if (!left) goBack(); return; } // o'ngga surish: orqaga
+  const segs = [...document.querySelectorAll(".page:not(.leaving) .seg[data-key] a")];
+  const cur = segs.findIndex((a) => a.classList.contains("on"));
+  if (segs.length && cur >= 0 && segs[cur + (left ? 1 : -1)]) { haptic(); location.replace(segs[cur + (left ? 1 : -1)].getAttribute("href")); return; }
+  const tabs = [...$tabs.querySelectorAll("a")], ti = tabs.findIndex((a) => a.classList.contains("on"));
+  const nxt = tabs[ti + (left ? 1 : -1)];
+  if (nxt && ti >= 0) { haptic(); location.replace(nxt.getAttribute("href")); }
+}, { passive: true });
+document.addEventListener("touchcancel", () => (tx = null), { passive: true });
 
 /* ---------- Harakatlar ---------- */
 document.addEventListener("click", async (e) => {
@@ -393,7 +504,8 @@ if (tg) {
 if (!tg || !tg.initData) {
   $app.innerHTML = empty("📱", "Telegram ichida oching", "Bu ilova faqat Telegram botidagi «Ilova» tugmasi orqali ishlaydi.");
 } else {
-  window.addEventListener("hashchange", route);
+  $app.innerHTML = '<div class="page"><div class="spin"></div></div>';
+  window.addEventListener("hashchange", () => route());
   route();
 }
 })();

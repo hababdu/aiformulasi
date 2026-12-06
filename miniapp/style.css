@@ -29,6 +29,8 @@ body {
 #app { min-height: 100vh; padding: 12px 0 calc(var(--tab-h) + var(--safe-b) + 24px); }
 #app.no-tabs { padding-bottom: calc(var(--safe-b) + 90px); }
 a { color: inherit; text-decoration: none; }
+html, body { overflow-x: hidden; }
+.page { position: relative; background: var(--secondary); min-height: calc(100vh - 12px); }
 
 /* Bo'limlar (Telegram sozlamalari uslubidagi guruhlangan ro'yxat) */
 .section-title { margin: 22px 16px 7px; font-size: 13px; text-transform: uppercase; color: var(--header); letter-spacing: .1px; }
@@ -74,7 +76,9 @@ input[type=datetime-local].field { min-height: 50px; color-scheme: light dark; }
 /* Segmentli boshqaruv (iOS/Telegram uslubida) */
 .seg { display: flex; margin: 4px 16px 4px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--hint) 18%, transparent); gap: 2px; }
 .seg a { flex: 1; text-align: center; font-size: 13px; font-weight: 500; padding: 6px 4px; border-radius: 7px; color: var(--text); white-space: nowrap; }
-.seg a.on { background: var(--section); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+.seg { position: relative; }
+.seg a { position: relative; z-index: 1; transition: color .2s; }
+.seg .thumb { position: absolute; top: 2px; bottom: 2px; border-radius: 7px; background: var(--section); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
 
 /* Progress */
 .bar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--hint) 22%, transparent); overflow: hidden; }
@@ -137,3 +141,33 @@ input[type=datetime-local].field { min-height: 50px; color-scheme: light dark; }
 #toast[hidden] { display: none; }
 .fade { animation: fade .18s ease-out; }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Harakat va animatsiyalar ---------- */
+#tabs { transition: transform .3s cubic-bezier(.22,.8,.24,1); }
+#tabs.hide { transform: translateY(105%); }
+#tabs a svg { transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+#tabs a.on svg { transform: scale(1.12); }
+#tabs a span:not(.badge) { transition: color .2s; }
+.cell { transition: background-color .15s; }
+.rise { animation: rise .34s cubic-bezier(.22,.8,.24,1) both; animation-delay: calc(var(--i, 0) * 22ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.btn { transition: transform .12s, opacity .15s; }
+.btn:active { transform: scale(.975); }
+.grades button { transition: transform .14s cubic-bezier(.3,1.6,.5,1), background-color .15s, color .15s; }
+.grades button.on { transform: scale(1.08); }
+.grades button:active { transform: scale(.94); }
+.bar > i { transition: width .7s cubic-bezier(.22,.8,.24,1); }
+.stats b, .points { animation: pop .5s cubic-bezier(.3,1.4,.5,1) both; }
+@keyframes pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+.avatar { animation: pop .5s cubic-bezier(.3,1.4,.5,1) both; }
+#toast { animation: toast .28s cubic-bezier(.22,.8,.24,1); }
+@keyframes toast { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+#loadbar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 60; opacity: 0; pointer-events: none; overflow: hidden; transition: opacity .2s; }
+#loadbar.on { opacity: 1; }
+#loadbar::after { content: ""; position: absolute; inset: 0; width: 40%; background: var(--button); border-radius: 2px; animation: ld 1s ease-in-out infinite; }
+@keyframes ld { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.page.leaving { z-index: 1; }
+.page.over { z-index: 2; box-shadow: 0 0 28px rgba(0,0,0,.18); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001s !important; animation-delay: 0s !important; transition-duration: .001s !important; }
+}
