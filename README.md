@@ -75,8 +75,9 @@ Kanalda to'planadigan zahira:
   Qayta ishga tushganda baza shu fayldan tiklanadi. **Uni o'chirmang.**
 - Har bir hodisa alohida xabar bo'lib to'planadi: yangi vazifa, o'quvchi topshirig'i (matn, rasm, fayl),
   baho va izoh, o'quvchining guruhga qo'shilishi/chiqishi.
-- O'zgarish bo'lsa, soatiga bir marta CSV hisobot: `oquvchilar.csv`, `vazifalar.csv`,
-  `topshiriqlar_ballar.csv`. «🗂 Zahira nusxa» ularni darhol yuboradi.
+- O'zgarish bo'lsa, CSV hisobot yuboriladi (`oquvchilar.csv`, `vazifalar.csv`,
+  `topshiriqlar_ballar.csv`) — soatlik cheklov yo'q, faqat yangilanish bo'lganda (minimal ~2 daqiqa oralig'i).
+  «🗂 Zahira nusxa» ularni darhol yuboradi.
 
 Bepul Web Service 15 daqiqa trafik bo'lmasa uxlaydi, shuning uchun `keepalive.py` kichik HTTP server
 ochadi va har 10 daqiqada (`PING_INTERVAL`, soniyalarda) o'z manziliga so'rov yuboradi.
