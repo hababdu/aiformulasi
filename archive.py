@@ -2,9 +2,9 @@
 
 Har bir muhim hodisa (yangi vazifa, topshiriq, baho, o'quvchining guruhga kirishi/chiqishi)
 kanalga alohida xabar bo'lib yoziladi va u yerda to'planib boradi. Bundan tashqari, o'zgarish
-bo'lsa, soatiga ko'pi bilan bir marta CSV hisobot (o'quvchilar, vazifalar, topshiriqlar va
-ballar) yuboriladi. `homework.db` ning joriy nusxasi esa persist.py orqali pin qilingan
-xabarda turadi.
+bo'lsa, CSV hisobot (o'quvchilar, vazifalar, topshiriqlar va ballar) yuboriladi — soatlik
+cheklov yo'q, faqat yangilanish bo'lganda (spam bo'lmasligi uchun minimal 2 daqiqa oralig'i).
+`homework.db` ning joriy nusxasi esa persist.py orqali pin qilingan xabarda turadi.
 """
 import asyncio
 import csv
@@ -20,8 +20,8 @@ from aiogram.types import FSInputFile, InputMediaDocument
 import config as cfg
 import db
 
-REPORT_GAP = 3600   # soniya: CSV hisobotlar orasidagi eng kam vaqt
-REPORT_CHECK = 60   # soniya: o'zgarish bor-yo'qligini tekshirish
+REPORT_GAP = 120   # soniya: CSV hisobotlar orasidagi eng kam vaqt (spam oldini olish)
+REPORT_CHECK = 60  # soniya: o'zgarish bor-yo'qligini tekshirish
 _bg: set = set()
 
 
@@ -138,7 +138,7 @@ async def send_report(bot: Bot, chat_id: int, note: str | None = None) -> None:
 
 
 async def report_loop(bot: Bot) -> None:
-    """Baza o'zgargan bo'lsa, soatiga ko'pi bilan bir marta CSV hisobotni kanalga yuboradi."""
+    """Baza o'zgargan bo'lsa, CSV hisobotni kanalga yuboradi (faqat yangilanishda, soatlik cheklov yo'q)."""
     last = None
     while True:
         await asyncio.sleep(REPORT_CHECK)
