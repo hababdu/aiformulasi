@@ -85,3 +85,10 @@ ochadi va har 10 daqiqada (`PING_INTERVAL`, soniyalarda) o'z manziliga so'rov yu
 Cheklov: bot to'satdan uzilsa, baza nusxasidagi oxirgi ~30 soniya o'zgarishlari yo'qolishi mumkin
 (hodisa xabarlari esa kanalda qoladi). Telegram botga guruh a'zolari ro'yxatini bermaydi, shuning
 uchun o'quvchilar guruhga kirganda, yozganda yoki botga `/start` bosganda ro'yxatga olinadi.
+
+## Muddat, kechikish va tahrirlash
+
+- Vazifa muddati `25.12.2026 18:00` ko'rinishida (O'zbekiston vaqti). Mini App'da sana tanlanadi.
+- Bot muddatdan **1 kun** va **2 soat** oldin vazifani topshirmagan o'quvchilarga eslatma yuboradi (`reminders.py`).
+- Muddatdan keyin: **qabul qilish** (ish «kechikdi» deb belgilanadi, ixtiyoriy 1–3 ball jarima) yoki **taqiqlash**.
+- O'qituvchi berilgan bahoni/izohni o'zgartirishi mumkin (o'quvchiga xabar boradi), vazifani tahrirlashi (ixtiyoriy xabar bilan) va o'chirishi mumkin. Topshirilgan ishi bor vazifa o'chmaydi, uni yopish kerak.

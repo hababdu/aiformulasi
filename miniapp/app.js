@@ -108,24 +108,30 @@ let currentTab = "tasks";
 /* ---------- Ekranlar: o'quvchi ---------- */
 async function studentTasks() {
   const { tasks } = await api("/tasks");
-  return section("Faol vazifalar", tasks.map((t) => cell({ href: "#/task/" + t.id, title: esc(t.title), sub: t.deadline ? "⏰ " + esc(t.deadline) : "Muddatsiz", val: pill(t.mine), wrap: true })).join("")) ||
+  return section("Faol vazifalar", tasks.map((t) => cell({ href: "#/task/" + t.id, title: esc(t.title), sub: t.deadline ? (t.overdue ? "⌛ Muddat o'tgan: " : "⏰ ") + esc(t.deadline) : "Muddatsiz", val: pill(t.mine), wrap: true })).join("")) ||
     empty("📚", "Hozircha vazifa yo'q", "Yangi vazifa berilganda shu yerda ko'rinadi");
 }
 
+function lateInfo(t) {
+  if (!t.deadline) return "";
+  if (t.late_mode === "block") return `<p class="hint" style="margin-top:6px">${t.overdue ? "🚫 Muddat tugagan, topshirib bo'lmaydi" : "🚫 Muddatdan keyin topshirib bo'lmaydi"}</p>`;
+  const pen = t.late_penalty ? ` (−${t.late_penalty} ball)` : "";
+  return `<p class="hint" style="margin-top:6px">${t.overdue ? "⌛ Muddat o'tgan: kechikib topshirilsa belgilanadi" + pen : "Kechiksangiz belgilanadi" + pen}</p>`;
+}
 async function taskPage(id) {
   const t = await api("/tasks/" + id);
   if (ME.admin) return adminTask(t);
   const last = t.mine[0];
-  const canSubmit = t.active && (!last || last.status === "redo");
+  const canSubmit = t.can_submit;
   const hist = t.mine.map((s) => `<div class="pad" style="padding-top:12px;padding-bottom:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span class="hint">${dt(s.created_at)}</span>${pill(s)}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span class="hint">${dt(s.created_at)}${s.late ? " · <b style=\"color:var(--red)\">kechikdi</b>" : ""}</span>${pill(s)}</div>
       ${s.text ? `<p class="p">${esc(s.text)}</p>` : ""}
       ${s.has_file ? `<div class="hint" style="margin-top:6px">📎 ${s.type === "photo" ? "Rasm" : "Fayl"} biriktirilgan</div>` : ""}
       ${s.comment ? `<div class="quote" style="margin-top:8px">💬 ${esc(s.comment)}</div>` : ""}</div>`).join('<div style="border-top:.5px solid var(--sep);margin-left:14px"></div>');
   const html = `<div class="section"><div class="pad"><h1 class="h1">${esc(t.title)}</h1><p class="p">${esc(t.description)}</p>
-      ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}</div></div>` +
+      ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}${lateInfo(t)}</div></div>` +
     section("Mening topshiriqlarim", hist) +
-    (!t.active ? `<div class="section-note">Bu vazifa yopilgan.</div>` : last && last.status === "pending" ? `<div class="section-note">Ishingiz tekshirilmoqda. Natija chiqqach, bot sizga xabar yuboradi.</div>` : last && last.status === "graded" ? `<div class="section-note">Bu vazifa baholangan.</div>` : "");
+    (!t.active ? `<div class="section-note">Bu vazifa yopilgan.</div>` : (!canSubmit && t.why && !last) ? `<div class="section-note" style="color:var(--red)">${esc(t.why)}</div>` : last && last.status === "pending" ? `<div class="section-note">Ishingiz tekshirilmoqda. Natija chiqqach, bot sizga xabar yuboradi.</div>` : last && last.status === "graded" ? `<div class="section-note">Bu vazifa baholangan.</div>` : "");
   return { html, after: () => canSubmit && setMain(last ? "Qayta topshirish" : "Topshirish", () => (location.hash = "#/submit/" + id)) };
 }
 
@@ -196,35 +202,60 @@ async function adminTasks() {
 }
 
 async function adminTask(t) {
-  const list = t.submissions.map((s) => cell({ href: "#/review/" + s.id, title: esc(s.who), sub: s.username ? "@" + esc(s.username) : dt(s.created_at), val: pill(s) })).join("");
+  const list = t.submissions.map((s) => cell({ href: "#/review/" + s.id, title: esc(s.who), sub: (s.username ? "@" + esc(s.username) : dt(s.created_at)) + (s.late ? " · kechikdi" : ""), val: pill(s) })).join("");
   const html = `<div class="section"><div class="pad"><h1 class="h1">${esc(t.title)}</h1><p class="p">${esc(t.description)}</p>
-      ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}</div></div>` +
+      ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}${lateInfo(t)}</div></div>` +
     section(`Topshirganlar (${t.submissions.length})`, list) +
-    (t.active ? section("", cell({ action: "close", id: t.id, icon: "lock", color: "var(--red)", title: "Vazifani yopish", cls: "danger", chev: false })) : '<div class="section-note">Bu vazifa yopilgan.</div>');
+    section("", cell({ href: "#/edit/" + t.id, icon: "gear", color: "var(--button)", title: "Tahrirlash" }) +
+      (t.active ? cell({ action: "close", id: t.id, icon: "lock", color: "var(--red)", title: "Vazifani yopish", cls: "danger", chev: false }) : "") +
+      cell({ action: "del", id: t.id, icon: "lock", color: "var(--red)", title: "O'chirish", cls: "danger", chev: false })) +
+    (t.active ? "" : '<div class="section-note">Bu vazifa yopilgan.</div>');
   return { html };
 }
 
-async function newTaskPage() {
-  const html = `<div class="section"><input id="t_title" class="field" placeholder="Vazifa nomi" maxlength="200"><textarea id="t_desc" class="field" placeholder="Tavsif: nima qilish kerak?"></textarea></div>
-    <div class="section-title">Muddat (ixtiyoriy)</div><div class="section"><input id="t_dl" type="datetime-local" class="field"></div>
-    <div class="section-note">Yaratilgach, vazifa botga kirgan hamma o'quvchilarga xabar bo'lib yuboriladi.</div>`;
-  return { html, after: () => setMain("Yaratish va yuborish", async () => {
-    const title = document.getElementById("t_title").value.trim(), description = document.getElementById("t_desc").value.trim();
-    const raw = document.getElementById("t_dl").value;
-    if (!title || !description) { notify("error"); return alertBox("Nom va tavsifni kiriting"); }
-    let deadline = "";
-    if (raw) { const d = new Date(raw); const z = (n) => String(n).padStart(2, "0"); deadline = `${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; }
-    progress(true);
-    try { const r = await api("/tasks", { method: "POST", body: { title, description, deadline } }); notify("success"); toast(`✅ Yuborildi: ${r.sent} ta o'quvchi`); location.hash = "#/"; }
-    catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
-  }) };
+const penChips = (cur) => [0, 1, 2, 3].map((n) => `<button data-p="${n}" class="${n === cur ? "on" : ""}">${n ? "−" + n : "Yo'q"}</button>`).join("");
+async function taskForm(id) {
+  const t = id ? await api("/tasks/" + id) : { title: "", description: "", deadline_input: "", late_mode: "mark", late_penalty: 0 };
+  const edit = !!id;
+  const html = `<div class="section"><input id="t_title" class="field" placeholder="Vazifa nomi" maxlength="200" value="${esc(t.title)}"><textarea id="t_desc" class="field" placeholder="Tavsif: nima qilish kerak?">${esc(t.description)}</textarea></div>
+    <div class="section-title">Muddat (ixtiyoriy)</div><div class="section"><input id="t_dl" type="datetime-local" class="field" value="${esc(t.deadline_input || "")}"></div>
+    <div class="section-note">Muddatdan 1 kun va 2 soat oldin topshirmaganlarga bot eslatma yuboradi.${edit && t.deadline && !t.deadline_input ? " Hozirgi muddat: " + esc(t.deadline) : ""}</div>
+    <div class="section-title">Muddatdan keyin</div>
+    <div class="section"><div class="seg" id="t_mode" style="margin:10px"><a data-m="mark" class="${t.late_mode !== "block" ? "on" : ""}">Qabul qilish</a><a data-m="block" class="${t.late_mode === "block" ? "on" : ""}">Taqiqlash</a></div></div>
+    <div id="t_penbox"><div class="section-title">Kechikish jarimasi</div><div class="section"><div class="chips" id="t_pen">${penChips(t.late_penalty || 0)}</div></div>
+    <div class="section-note">Kechikib topshirilgan ish bahosidan shuncha ball ayriladi.</div></div>
+    ${edit ? `<div class="section" style="margin-top:16px">${cell({ action: "notify", title: '<span id="nt">🔔 O\'quvchilarga xabar berish: ha</span>', chev: false })}</div>` : `<div class="section-note">Yaratilgach, vazifa botga kirgan hamma o'quvchilarga xabar bo'lib yuboriladi.</div>`}`;
+  return { html, after: () => {
+    let mode = t.late_mode === "block" ? "block" : "mark", pen = t.late_penalty || 0, notifyOn = true;
+    const sync = () => (document.getElementById("t_penbox").style.display = mode === "block" ? "none" : "");
+    sync();
+    document.getElementById("t_mode").onclick = (e) => { const a = e.target.closest("a"); if (!a) return; haptic(); mode = a.dataset.m; document.querySelectorAll("#t_mode a").forEach((x) => x.classList.toggle("on", x === a)); sync(); };
+    document.getElementById("t_pen").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; haptic(); pen = +b.dataset.p; document.querySelectorAll("#t_pen button").forEach((x) => x.classList.toggle("on", x === b)); };
+    const nb = document.querySelector('[data-action="notify"]');
+    if (nb) nb.onclick = (e) => { e.stopPropagation(); notifyOn = !notifyOn; document.getElementById("nt").textContent = "🔔 O'quvchilarga xabar berish: " + (notifyOn ? "ha" : "yo'q"); };
+    setMain(edit ? "Saqlash" : "Yaratish va yuborish", async () => {
+      const title = document.getElementById("t_title").value.trim(), description = document.getElementById("t_desc").value.trim();
+      const raw = document.getElementById("t_dl").value;
+      if (!title || !description) { notify("error"); return alertBox("Nom va tavsifni kiriting"); }
+      let deadline = "";
+      if (raw) { const d = new Date(raw); const z = (n) => String(n).padStart(2, "0"); deadline = `${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; }
+      else if (edit && t.deadline && !t.deadline_input) deadline = t.deadline;
+      const body = { title, description, deadline, late_mode: mode, late_penalty: pen, notify: notifyOn };
+      progress(true);
+      try {
+        if (edit) { const r = await api(`/tasks/${id}/update`, { method: "POST", body }); notify("success"); toast(r.notified ? `✅ Saqlandi, ${r.notified} ta o'quvchiga xabar ketdi` : "✅ Saqlandi"); location.replace("#/task/" + id); }
+        else { const r = await api("/tasks", { method: "POST", body }); notify("success"); toast(`✅ Yuborildi: ${r.sent} ta o'quvchi`); location.hash = "#/"; }
+      } catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
+    });
+  } };
 }
+const newTaskPage = () => taskForm(null);
 
 /* Tekshirish: bittadan chiqadi, baholangach keyingisi */
 let reviewState = { grade: null, mode: "grade" };
 function reviewCard(it, readonly) {
   return `<div class="section"><div class="pad">
-      <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(it.who)}</b>${readonly ? pill(it) : ""}</div>
+      <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(it.who)}</b>${readonly ? pill(it) : ""}</div>${it.late ? `<div class="hint" style="color:var(--red)">⌛ Kechikib topshirilgan</div>` : ""}
       <div class="hint" style="margin:2px 0 10px">${esc(it.task)}${it.username ? " · @" + esc(it.username) : ""}</div>
       ${it.text ? `<p class="p">${esc(it.text)}</p>` : ""}</div>
       ${it.has_file ? (it.type === "photo" ? `<img class="img" id="subimg" alt="">` : cell({ icon: "clip", color: "var(--orange)", title: "Faylni ochish", sub: "Yuklab olinadi", action: "dl", id: it.id })) : ""}
@@ -232,18 +263,18 @@ function reviewCard(it, readonly) {
 }
 async function loadImg(id) { const el = document.getElementById("subimg"); if (el) { try { el.src = await fileUrl(id); } catch (_) { el.replaceWith(Object.assign(document.createElement("div"), { className: "pad hint", textContent: "Rasmni yuklab bo'lmadi" })); } } }
 
-function gradeUI() {
-  return `<div class="section-title">Baho</div><div class="section"><div class="grades" id="grades">${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((g) => `<button data-g="${g}">${g}</button>`).join("")}</div></div>
+function gradeUI(change) {
+  return `<div class="section-title">${change ? "Bahoni o'zgartirish" : "Baho"}</div><div class="section"><div class="grades" id="grades">${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((g) => `<button data-g="${g}">${g}</button>`).join("")}</div></div>
     <div class="section-title">Izoh</div><div class="section"><textarea id="cm" class="field" style="min-height:84px" placeholder="Izoh (ixtiyoriy). Qaytarish uchun izoh majburiy"></textarea></div>
     <div class="section" style="margin-top:16px">${cell({ action: "redo", title: "🔁 Qayta topshirishga qaytarish", cls: "danger center", chev: false })}</div>`;
 }
-function wireReview(it, onDone) {
+function wireReview(it, onDone, change = false) {
   reviewState = { grade: null };
   const send = async (grade) => {
     const comment = document.getElementById("cm").value.trim();
     if (grade === "redo" && !comment) { notify("error"); return alertBox("Qaytarilgan ishga izoh yozing: o'quvchi nimani tuzatishini bilishi kerak"); }
     progress(true);
-    try { const r = await api("/review", { method: "POST", body: { sub_id: it.id, grade, comment } }); notify("success"); toast(r.delivered ? "✅ Natija o'quvchiga yuborildi" : "Saqlandi, o'quvchiga xabar bormadi"); onDone(r); }
+    try { const r = await api(change ? "/review/change" : "/review", { method: "POST", body: { sub_id: it.id, grade, comment } }); notify("success"); toast(r.delivered ? "✅ Natija o'quvchiga yuborildi" : "Saqlandi, o'quvchiga xabar bormadi"); onDone(r); }
     catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
   };
   reviewState.send = send;
@@ -251,7 +282,7 @@ function wireReview(it, onDone) {
     const b = e.target.closest("button"); if (!b) return; haptic();
     reviewState.grade = b.dataset.g;
     document.querySelectorAll("#grades button").forEach((x) => x.classList.toggle("on", x === b));
-    setMain(`Baho ${b.dataset.g}/10 ni saqlash`, () => send(reviewState.grade));
+    setMain(`${change ? "O'zgartirish: " : ""}Baho ${b.dataset.g}/10 ni saqlash`, () => send(reviewState.grade));
   };
 }
 
@@ -276,10 +307,16 @@ async function reviewTab(kind = "pending", page = 0) {
 async function reviewOne(id) {
   const it = await api("/submissions/" + id);
   const pending = it.status === "pending";
-  const html = reviewCard(it, !pending) + (pending ? gradeUI() : "");
+  const html = reviewCard(it, !pending) + (pending ? gradeUI() : (it.status === "graded" || it.status === "redo") ? gradeUI(true) : "");
   return { html, after: () => {
     loadImg(it.id);
     if (pending) { wireReview(it, () => { clearMain(); location.hash = "#/review"; }); document.querySelector('[data-action="redo"]').onclick = () => reviewState.send("redo"); }
+    else if (it.status === "graded" || it.status === "redo") {
+      wireReview(it, () => { clearMain(); location.replace("#/review/" + (it.status === "graded" ? "graded" : "redo")); }, true);
+      document.querySelector('[data-action="redo"]').onclick = () => reviewState.send("redo");
+      document.getElementById("cm").value = it.comment || "";
+      if (it.status === "graded") { const b = document.querySelector(`#grades button[data-g="${it.grade}"]`); if (b) b.classList.add("on"); }
+    }
   } };
 }
 
@@ -340,13 +377,13 @@ function metaOf(h) {
   const roots = ME && ME.admin ? ROOTS.admin : ROOTS.user;
   const isId = /^\d+$/.test(b);
   if (a === "submit") return { h, level: 2, tab: -1, seg: 0, key: "submit" };
-  if (["task", "new", "students", "settings"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
+  if (["task", "new", "edit", "students", "settings"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
   return { h, level: 0, tab: roots[a] ?? 0, seg: (SEGS[a] || {})[b] || 0, key: a };
 }
 /* Mantiqiy "orqaga" manzili: ilovadan chiqib ketmaydi */
 function parentOf(h) {
   const [, a = "", b = ""] = h.split("/");
-  if (a === "submit") return "#/task/" + b;
+  if (a === "submit" || a === "edit") return "#/task/" + b;
   if (a === "review" && /^\d+$/.test(b)) return "#/review";
   if (a === "students" || a === "settings") return "#/more";
   return "#/";
@@ -433,6 +470,7 @@ async function route(forced) {
     else if (a === "task") { out = await taskPage(b); }
     else if (a === "submit" && !adm) { out = await submitPage(b); }
     else if (a === "new" && adm) { out = await newTaskPage(); }
+    else if (a === "edit" && adm) { out = await taskForm(b); }
     else if (a === "review" && adm) { tab = "review"; out = !b || b === "graded" || b === "redo" ? await reviewTab(b || "pending", Number(c || 0)) : await reviewOne(b); if (b && !["graded", "redo"].includes(b)) tab = null; }
     else if (a === "stats" && adm) { tab = "stats"; out = await statsPage(b || "home"); }
     else if (a === "more" && adm) { tab = "more"; out = await morePage(); }
@@ -485,6 +523,7 @@ document.addEventListener("click", async (e) => {
   try {
     if (act === "pick") document.getElementById("file").click();
     else if (act === "close") { if (await confirmBox("Vazifani yopasizmi? O'quvchilar uni endi topshira olmaydi.")) { await api(`/tasks/${el.dataset.id}/close`, { method: "POST" }); toast("🔒 Vazifa yopildi"); location.hash = "#/"; } }
+    else if (act === "del") { if (await confirmBox("Vazifa butunlay o'chirilsinmi? Bu qaytarilmaydi.")) { await api(`/tasks/${el.dataset.id}/delete`, { method: "POST" }); notify("success"); toast("🗑 O'chirildi"); location.hash = "#/"; } }
     else if (act === "dl") { toast("Yuklanmoqda…"); const url = await fileUrl(el.dataset.id); const a = document.createElement("a"); a.href = url; a.download = "fayl"; document.body.appendChild(a); a.click(); a.remove(); }
     else if (act === "backup") { if (await confirmBox("Zahira nusxa kanalga va sizga yuborilsinmi?")) { toast("Yuborilmoqda…"); const r = await api("/backup", { method: "POST" }); notify("success"); toast(r.channel ? "✅ Kanalga va sizga yuborildi" : "Sizga yuborildi (kanal ulanmagan)"); } }
     else if (act === "setch" || act === "setgr") {

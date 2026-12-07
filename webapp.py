@@ -18,6 +18,7 @@ import admin_setup
 import archive
 import config as cfg
 import db
+import deadline as dl
 import persist
 import service
 import stats
@@ -103,7 +104,7 @@ def pts(v) -> float | int:
 def sub_json(s, full: bool = False) -> dict:
     d = {
         "id": s["id"], "status": s["status"], "grade": s["grade"], "comment": s["comment"],
-        "type": s["content_type"], "created_at": s["created_at"],
+        "type": s["content_type"], "created_at": s["created_at"], "late": bool(s["late"]) if "late" in s.keys() else False,
     }
     if full:
         d.update(text=s["text"], has_file=bool(s["file_id"]))
@@ -134,6 +135,7 @@ async def api_tasks(request):
         mine = await asyncio.to_thread(db.get_user_submission, t["id"], uid)
         items.append({
             "id": t["id"], "title": t["title"], "deadline": t["deadline"],
+            "overdue": dl.is_overdue(t["deadline_at"]), "late_mode": t["late_mode"],
             "mine": sub_json(mine) if mine else None,
         })
     return web.json_response({"tasks": items})
@@ -144,7 +146,13 @@ async def api_task(request):
     if not t:
         return _err(404, "Vazifa topilmadi")
     out = {"id": t["id"], "title": t["title"], "description": t["description"],
-           "deadline": t["deadline"], "active": bool(t["active"])}
+           "deadline": t["deadline"], "active": bool(t["active"]),
+           "overdue": dl.is_overdue(t["deadline_at"]), "late_mode": t["late_mode"], "late_penalty": t["late_penalty"],
+           "deadline_parsed": bool(t["deadline_at"]), "deadline_input": dl.to_input(t["deadline_at"])}
+    if not request["admin"]:
+        prev0 = await asyncio.to_thread(db.get_user_submission, t["id"], request["uid"])
+        ok0, _late0, why0 = service.can_submit(t, prev0)
+        out["can_submit"], out["why"] = ok0, why0
     if request["admin"]:
         rows = await asyncio.to_thread(db.task_submissions, t["id"])
         out["submissions"] = [
@@ -238,13 +246,10 @@ async def api_submit(request):
         return _err(400, "Matn yozing yoki fayl biriktiring")
     uid = request["uid"]
     t = await asyncio.to_thread(db.get_task, task_id)
-    if not t or not t["active"]:
-        return _err(400, "Bu vazifa yopilgan")
     prev = await asyncio.to_thread(db.get_user_submission, task_id, uid)
-    if prev and prev["status"] == "pending":
-        return _err(409, "Ishingiz tekshirilmoqda, kuting")
-    if prev and prev["status"] == "graded":
-        return _err(409, f"Siz allaqachon topshirgansiz. Baho: {prev['grade']}")
+    ok, late, why = service.can_submit(t, prev)
+    if not ok:
+        return _err(409, why.rstrip("."))
     ctype, file_id = "text", None
     if file:
         try:
@@ -252,9 +257,9 @@ async def api_submit(request):
         except Exception:
             logging.exception("Fayl yuklash xatosi")
             return _err(503, "Faylni saqlab bo'lmadi. Matn bilan yuboring yoki keyinroq urinib ko'ring")
-    sub_id = await asyncio.to_thread(db.add_submission, task_id, uid, ctype, text or None, file_id)
+    sub_id = await asyncio.to_thread(db.add_submission, task_id, uid, ctype, text or None, file_id, late)
     archive.fire(archive.log_submission(request.app["bot"], sub_id))
-    return web.json_response({"ok": True, "id": sub_id})
+    return web.json_response({"ok": True, "id": sub_id, "late": late})
 
 
 def _latest_rows(user_id: int) -> list:
@@ -299,8 +304,55 @@ async def api_create_task(request):
         return _err(400, "Nom va tavsifni kiriting")
     if len(title) > 200 or len(desc) > 3500:
         return _err(400, "Matn juda uzun")
-    task_id, sent = await service.create_task(request.app["bot"], title, desc, deadline)
+    if deadline and dl.parse(deadline)[1] is None:
+        return _err(400, "Muddat sanasi noto'g'ri. Format: 25.12.2026 18:00")
+    task_id, sent = await service.create_task(
+        request.app["bot"], title, desc, deadline, d.get("late_mode", "mark"), d.get("late_penalty", 0)
+    )
     return web.json_response({"ok": True, "id": task_id, "sent": sent})
+
+
+@admin_only
+async def api_update_task(request):
+    d = await body(request)
+    title, desc = (d.get("title") or "").strip(), (d.get("description") or "").strip()
+    deadline = (d.get("deadline") or "").strip() or None
+    if not title or not desc:
+        return _err(400, "Nom va tavsifni kiriting")
+    if len(title) > 200 or len(desc) > 3500:
+        return _err(400, "Matn juda uzun")
+    if deadline and dl.parse(deadline)[1] is None:
+        return _err(400, "Muddat sanasi noto'g'ri. Format: 25.12.2026 18:00")
+    status, notified = await service.update_task(
+        request.app["bot"], int(request.match_info["id"]), title, desc, deadline,
+        d.get("late_mode", "mark"), d.get("late_penalty", 0), bool(d.get("notify", True)),
+    )
+    return web.json_response({"ok": True, "notified": notified}) if status == "ok" else _err(404, "Vazifa topilmadi")
+
+
+@admin_only
+async def api_delete_task(request):
+    r = await asyncio.to_thread(db.delete_task, int(request.match_info["id"]))
+    if r == "missing":
+        return _err(404, "Vazifa topilmadi")
+    if r == "has_submissions":
+        return _err(409, "Bu vazifada topshirilgan ishlar bor, o'chirib bo'lmaydi. Uni yoping.")
+    return web.json_response({"ok": True})
+
+
+@admin_only
+async def api_change_review(request):
+    d = await body(request)
+    try:
+        sub_id = int(d.get("sub_id"))
+    except (TypeError, ValueError):
+        return _err(400, "Ish ko'rsatilmagan")
+    status, delivered = await service.change_review(request.app["bot"], sub_id, str(d.get("grade", "")), d.get("comment"))
+    msgs = {"missing": "Ish topilmadi", "pending": "Bu ish hali tekshirilmagan", "not_latest": "O'quvchi bu vazifani qayta topshirgan: faqat oxirgi ishni o'zgartirish mumkin",
+            "bad_grade": "Baho 1 dan 10 gacha bo'lishi kerak", "need_comment": "Qaytarilgan ishga izoh yozing", "same": "Hech narsa o'zgarmadi"}
+    if status != "ok":
+        return _err(404 if status == "missing" else 400 if status in ("bad_grade", "need_comment", "same") else 409, msgs[status])
+    return web.json_response({"ok": True, "delivered": delivered})
 
 
 @admin_only
@@ -458,6 +510,9 @@ def setup(app: web.Application, bot: Bot) -> None:
     r.add_post("/api/tasks", api_create_task)
     r.add_get("/api/tasks/{id:\\d+}", api_task)
     r.add_post("/api/tasks/{id:\\d+}/close", api_close_task)
+    r.add_post("/api/tasks/{id:\\d+}/update", api_update_task)
+    r.add_post("/api/tasks/{id:\\d+}/delete", api_delete_task)
+    r.add_post("/api/review/change", api_change_review)
     r.add_get("/api/submissions/{id:\\d+}", api_submission)
     r.add_get("/api/file/{id:\\d+}", api_file)
     r.add_post("/api/submit", api_submit)

@@ -25,7 +25,9 @@ import archive
 import config as cfg
 import db
 import keepalive
+import deadline as dl
 import persist
+import reminders
 import service
 import stats
 import ui
@@ -197,7 +199,7 @@ async def newtask_desc(message: Message, state: FSMContext):
     await state.update_data(description=message.text.strip())
     await state.set_state(NewTask.deadline)
     await message.answer(
-        "Topshirish muddatini yozing (masalan: 12-noyabr 23:59) yoki tugmani bosing:",
+        "Topshirish muddatini yozing (masalan: 25.12.2026 18:00) yoki tugmani bosing:",
         reply_markup=cancel_kb("⏭ Muddatsiz"),
     )
 
@@ -219,7 +221,11 @@ async def finish_newtask(bot: Bot, chat_id: int, state: FSMContext, deadline: st
     await state.clear()
     await bot.send_message(chat_id, "Vazifa yaratilmoqda, o'quvchilarga yuborilmoqda...")
     task_id, sent = await service.create_task(bot, data["title"], data["description"], deadline)
-    await bot.send_message(chat_id, f"✅ Vazifa #{task_id} yaratildi.\n📨 {sent} ta o'quvchiga yuborildi.")
+    note = ""
+    if deadline and dl.parse(deadline)[1] is None:
+        note = ("\n⚠️ Muddat sana sifatida o'qilmadi, shuning uchun eslatma va kechikish nazorati ishlamaydi. "
+                "Format: 25.12.2026 18:00")
+    await bot.send_message(chat_id, f"✅ Vazifa #{task_id} yaratildi.\n📨 {sent} ta o'quvchiga yuborildi.{note}")
 
 
 # ======================= TEACHER: ro'yxatlar =======================
@@ -445,20 +451,18 @@ async def start_submit(cb: CallbackQuery, state: FSMContext):
         return
     task_id = int(cb.data.split(":")[1])
     t = db.get_task(task_id)
-    if not t or not t["active"]:
-        await cb.answer("Bu vazifa yopilgan.", show_alert=True)
-        return
     prev = db.get_user_submission(task_id, cb.from_user.id)
-    if prev and prev["status"] == "pending":
-        await cb.answer("Ishingiz tekshirilmoqda, kuting.", show_alert=True)
-        return
-    if prev and prev["status"] == "graded":
-        await cb.answer(f"Siz allaqachon topshirgansiz. Baho: {prev['grade']}", show_alert=True)
+    ok, late, why = service.can_submit(t, prev)
+    if not ok:
+        await cb.answer(why, show_alert=True)
         return
     await state.set_state(Submit.waiting)
     await state.update_data(task_id=task_id)
+    warn = "\n\n⚠️ Muddat tugagan: ish «kechikdi» deb belgilanadi." + (
+        f" −{t['late_penalty']} ball ayiriladi." if t["late_penalty"] else ""
+    ) if late and not (prev and prev["status"] == "redo") else ""
     await cb.message.answer(
-        f"«{t['title']}» uchun javobingizni yuboring (matn, rasm yoki fayl).",
+        f"«{t['title']}» uchun javobingizni yuboring (matn, rasm yoki fayl).{warn}",
         reply_markup=cancel_kb(),
     )
     await cb.answer()
@@ -494,10 +498,17 @@ async def receive_submission(message: Message, state: FSMContext, bot: Bot):
 
     u = message.from_user
     db.upsert_user(u.id, u.full_name, u.username, started=True)
-    sub_id = db.add_submission(task_id, u.id, ctype, text, file_id)
+    ok, late, why = service.can_submit(db.get_task(task_id), db.get_user_submission(task_id, u.id))
+    if not ok:  # javob yozayotganda muddat tugab qolgan bo'lishi mumkin
+        await state.clear()
+        await message.answer(why)
+        return
+    sub_id = db.add_submission(task_id, u.id, ctype, text, file_id, late)
     archive.fire(archive.log_submission(bot, sub_id))
     await state.clear()
-    await message.answer("✅ Vazifa qabul qilindi. O'qituvchi tekshirgach xabar beraman.")
+    await message.answer(
+        "✅ Vazifa qabul qilindi" + (" (kechikkan deb belgilandi)" if late else "") + ". O'qituvchi tekshirgach xabar beraman."
+    )
     # O'qituvchiga o'zi yuborilmaydi: ishlar «📥 Tekshirilmagan» tugmasi bosilganda ko'rsatiladi.
 
 
@@ -570,6 +581,7 @@ async def main():
         asyncio.create_task(keepalive.ping_loop()),
         asyncio.create_task(persist.autosave_loop(bot)),
         asyncio.create_task(archive.report_loop(bot)),
+        asyncio.create_task(reminders.reminder_loop(bot)),
     ]
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())

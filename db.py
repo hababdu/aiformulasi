@@ -81,9 +81,18 @@ def init_db():
             """
         )
         # Eski bazalar uchun ustunlarni qo'shish (yangisida ustun bor, xato e'tiborsiz qoldiriladi)
-        for col in ("started", "in_group"):
+        for table, col, decl in (
+            ("users", "started", "INTEGER NOT NULL DEFAULT 0"),
+            ("users", "in_group", "INTEGER NOT NULL DEFAULT 0"),
+            ("tasks", "deadline_at", "TEXT"),                       # UTC, tekshirish va eslatmalar uchun
+            ("tasks", "late_mode", "TEXT NOT NULL DEFAULT 'mark'"),  # mark = «kechikdi» deb belgilash, block = yopish
+            ("tasks", "late_penalty", "INTEGER NOT NULL DEFAULT 0"),  # kechikkan ishdan ayriladigan ball
+            ("tasks", "remind1", "INTEGER NOT NULL DEFAULT 0"),      # 1 kun qolganda eslatma yuborilgan
+            ("tasks", "remind2", "INTEGER NOT NULL DEFAULT 0"),      # 2 soat qolganda eslatma yuborilgan
+            ("submissions", "late", "INTEGER NOT NULL DEFAULT 0"),
+        ):
             try:
-                c.execute(f"ALTER TABLE users ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
             except sqlite3.OperationalError:
                 pass
         _commit(c)
@@ -177,14 +186,72 @@ def export_all() -> dict[str, list[tuple]]:
 
 
 # ---------- tasks ----------
-def add_task(title: str, description: str, deadline: str | None) -> int:
+def add_task(title: str, description: str, deadline: str | None, deadline_at: str | None = None,
+             late_mode: str = "mark", late_penalty: int = 0) -> int:
     with closing(_conn()) as c:
         cur = c.execute(
-            "INSERT INTO tasks (title, description, deadline) VALUES (?, ?, ?)",
-            (title, description, deadline),
+            """INSERT INTO tasks (title, description, deadline, deadline_at, late_mode, late_penalty)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (title, description, deadline, deadline_at, late_mode, late_penalty),
         )
         _commit(c)
         return cur.lastrowid
+
+
+def update_task(task_id: int, title: str, description: str, deadline: str | None, deadline_at: str | None,
+                late_mode: str, late_penalty: int, reset_reminders: bool) -> bool:
+    """Vazifani tahrirlaydi. Muddat o'zgargan bo'lsa, eslatmalar qayta yoqiladi."""
+    with closing(_conn()) as c:
+        cur = c.execute(
+            """UPDATE tasks SET title=?, description=?, deadline=?, deadline_at=?, late_mode=?, late_penalty=?,
+               remind1 = CASE WHEN ? THEN 0 ELSE remind1 END, remind2 = CASE WHEN ? THEN 0 ELSE remind2 END
+               WHERE id=?""",
+            (title, description, deadline, deadline_at, late_mode, late_penalty,
+             int(reset_reminders), int(reset_reminders), task_id),
+        )
+        _commit(c)
+        return cur.rowcount > 0
+
+
+def delete_task(task_id: int) -> str:
+    """Vazifani o'chiradi. Topshiriqlari bo'lsa o'chirmaydi ('has_submissions'). Qaytaradi: ok | missing | has_submissions."""
+    with closing(_conn()) as c:
+        if not c.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
+            return "missing"
+        if c.execute("SELECT 1 FROM submissions WHERE task_id=? LIMIT 1", (task_id,)).fetchone():
+            return "has_submissions"
+        c.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+        _commit(c)
+        return "ok"
+
+
+def set_reminder_flags(task_id: int, r1: bool, r2: bool) -> None:
+    with closing(_conn()) as c:
+        c.execute("UPDATE tasks SET remind1 = MAX(remind1, ?), remind2 = MAX(remind2, ?) WHERE id=?", (int(r1), int(r2), task_id))
+        _commit(c)
+
+
+def reminder_tasks() -> list:
+    """Muddati bor, faol va eslatmasi hali to'liq yuborilmagan vazifalar."""
+    with closing(_conn()) as c:
+        return c.execute(
+            """SELECT * FROM tasks WHERE active=1 AND deadline_at IS NOT NULL AND (remind1=0 OR remind2=0)"""
+        ).fetchall()
+
+
+def users_needing_task(task_id: int, candidate_ids: list[int]) -> list[int]:
+    """Berilgan o'quvchilardan hali topshirmaganlari (yoki qayta topshirishi kerak bo'lganlari)."""
+    with closing(_conn()) as c:
+        done = {
+            r["user_id"]
+            for r in c.execute(
+                """SELECT user_id, status FROM submissions
+                   WHERE task_id=? AND id IN (SELECT MAX(id) FROM submissions WHERE task_id=? GROUP BY user_id)""",
+                (task_id, task_id),
+            )
+            if r["status"] in ("pending", "graded")
+        }
+    return [u for u in candidate_ids if u not in done]
 
 
 def get_task(task_id: int):
@@ -216,12 +283,12 @@ def get_user_submission(task_id: int, user_id: int):
         ).fetchone()
 
 
-def add_submission(task_id, user_id, content_type, text, file_id) -> int:
+def add_submission(task_id, user_id, content_type, text, file_id, late: bool = False) -> int:
     with closing(_conn()) as c:
         cur = c.execute(
-            """INSERT INTO submissions (task_id, user_id, content_type, text, file_id)
-               VALUES (?, ?, ?, ?, ?)""",
-            (task_id, user_id, content_type, text, file_id),
+            """INSERT INTO submissions (task_id, user_id, content_type, text, file_id, late)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (task_id, user_id, content_type, text, file_id, int(late)),
         )
         _commit(c)
         return cur.lastrowid
@@ -304,14 +371,17 @@ def stats_snapshot(exclude=()) -> dict:
         subs = [
             dict(r)
             for r in c.execute(
-                """SELECT task_id, user_id, status, grade FROM submissions
-                   WHERE id IN (SELECT MAX(id) FROM submissions GROUP BY task_id, user_id)"""
+                """SELECT s.task_id, s.user_id, s.status, s.grade, s.late, t.late_penalty
+                   FROM submissions s JOIN tasks t ON t.id = s.task_id
+                   WHERE s.id IN (SELECT MAX(id) FROM submissions GROUP BY task_id, user_id)"""
             )
         ]
     ids = {s["id"] for s in students}
     subs = [s for s in subs if s["user_id"] in ids]
     for s in subs:
         s["num"] = _num(s["grade"]) if s["status"] == "graded" else None
+        if s["num"] is not None and s["late"]:  # kechikkan ishdan jarima ayriladi (0 dan past bo'lmaydi)
+            s["num"] = max(0.0, s["num"] - (s["late_penalty"] or 0))
 
     def avg(vals):
         vals = [v for v in vals if v is not None]
@@ -388,7 +458,7 @@ def task_submissions(task_id: int) -> list:
     """Vazifa bo'yicha o'quvchilarning oxirgi topshiriqlari (o'qituvchi ko'rinishi uchun)."""
     with closing(_conn()) as c:
         return c.execute(
-            """SELECT s.id, s.status, s.grade, s.comment, s.content_type, s.created_at,
+            """SELECT s.id, s.status, s.grade, s.comment, s.content_type, s.created_at, s.late,
                       u.full_name, u.username
                FROM submissions s JOIN users u ON u.id = s.user_id
                WHERE s.task_id=? AND s.id IN (SELECT MAX(id) FROM submissions
