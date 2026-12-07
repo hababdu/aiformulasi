@@ -29,6 +29,7 @@ const I = { // 24x24 chiziqli ikonkalar
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>', star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   redo: '<path d="M4 12a8 8 0 1 1 2.6 5.9"/><path d="M4 18v-5h5"/>', hourglass: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>', flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/>',
+  mega: '<path d="M3 10v4h4l7 4V6L7 10z"/><path d="M17.5 8.5a5 5 0 0 1 0 7"/>', sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
@@ -274,11 +275,16 @@ async function loadImg(id) { const el = document.getElementById("subimg"); if (e
 
 function gradeUI(change) {
   return `<div class="section-title">${change ? "Bahoni o'zgartirish" : "Baho"}</div><div class="section"><div class="grades" id="grades">${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((g) => `<button data-g="${g}">${g}</button>`).join("")}</div></div>
-    <div class="section-title">Izoh</div><div class="section"><textarea id="cm" class="field" style="min-height:84px" placeholder="Izoh (ixtiyoriy). Qaytarish uchun izoh majburiy"></textarea></div>
+    <div class="section-title">Izoh</div><div class="section"><div class="qchips" id="qc" data-noswipe></div><textarea id="cm" class="field" style="min-height:84px" placeholder="Izoh (ixtiyoriy). Qaytarish uchun izoh majburiy"></textarea></div>
     <div class="section" style="margin-top:16px">${cell({ action: "redo", title: "🔁 Qayta topshirishga qaytarish", cls: "danger center", chev: false })}</div>`;
 }
 function wireReview(it, onDone, change = false) {
   reviewState = { grade: null };
+  const q = ME.quick || { good: [], redo: [] }, qc = document.getElementById("qc");
+  if (qc) {
+    qc.innerHTML = [...q.good.map((t) => `<button data-t="${esc(t)}">${esc(t)}</button>`), ...q.redo.map((t) => `<button class="r" data-t="${esc(t)}">${esc(t)}</button>`)].join("");
+    qc.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; haptic(); const cm = document.getElementById("cm"); cm.value = cm.value.trim() ? cm.value.trim() + " " + b.dataset.t : b.dataset.t; };
+  }
   const send = async (grade) => {
     const comment = document.getElementById("cm").value.trim();
     if (grade === "redo" && !comment) { notify("error"); return alertBox("Qaytarilgan ishga izoh yozing: o'quvchi nimani tuzatishini bilishi kerak"); }
@@ -352,6 +358,8 @@ async function statsPage(tab = "home") {
 
 async function morePage() {
   return section("", cell({ href: "#/students", icon: "people", color: "var(--blue)", title: "O'quvchilar" }) +
+    cell({ href: "#/announce", icon: "mega", color: "var(--pink, #ff2d55)", title: "E'lon yuborish", sub: "Hamma o'quvchilarga xabar" }) +
+    cell({ action: "journal", icon: "sheet", color: "var(--green)", title: "Excel jurnal", sub: "Fayl Telegram'ga yuboriladi", chev: false }) +
     cell({ action: "backup", icon: "box", color: "var(--teal)", title: "Zahira nusxa", sub: "Kanalga va sizga CSV yuboriladi", chev: false }) +
     cell({ href: "#/settings", icon: "gear", color: "var(--purple)", title: "Sozlamalar", sub: "Baza kanali va o'quvchilar guruhi" }));
 }
@@ -361,6 +369,21 @@ async function studentsPage() {
   if (!s.group) return empty("👥", "Guruh ulanmagan", "Sozlamalardan o'quvchilar guruhini ulang");
   const list = s.items.map((i) => cell({ lead: ava(i.name), title: esc(i.name), sub: (i.username ? "@" + esc(i.username) : "") + (i.started ? "" : (i.username ? " · " : "") + "⚠️ botni ishga tushirmagan"), chev: false })).join("");
   return section(`Ro'yxatda: ${s.items.length}${s.total != null ? ` (guruhda jami ${s.total})` : ""}`, list, "Telegram botga guruh a'zolari ro'yxatini bermaydi: o'quvchi guruhga kirganda, yozganda yoki botni ishga tushirganda ro'yxatga qo'shiladi.") || empty("👥", "Hali o'quvchi yo'q");
+}
+
+async function announcePage() {
+  const { items } = await api("/announcements");
+  const hist = items.map((a) => cell({ title: esc(a.text.length > 80 ? a.text.slice(0, 80) + "…" : a.text), wrap: true, chev: false, sub: `${dt(a.created_at)} · ${a.sent} ta o'quvchiga`, icon: "mega", color: "var(--pink, #ff2d55)" })).join("");
+  const html = `<div class="section"><textarea id="ann" class="field" style="min-height:120px" placeholder="E'lon matni…" maxlength="3500"></textarea></div>
+    <div class="section-note">E'lon botga kirgan hamma o'quvchilarga xabar bo'lib yuboriladi.</div>` + section("🕘 Oldingi e'lonlar", hist);
+  return { html, after: () => setMain("E'lonni yuborish", async () => {
+    const text = document.getElementById("ann").value.trim();
+    if (!text) { notify("error"); return alertBox("E'lon matnini yozing"); }
+    if (!(await confirmBox("E'lon hamma o'quvchilarga yuborilsinmi?"))) return;
+    progress(true);
+    try { const r = await api("/announce", { method: "POST", body: { text } }); notify("success"); toast(`✅ ${r.sent} ta o'quvchiga yuborildi`); route(); }
+    catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
+  }) };
 }
 
 async function settingsPage() {
@@ -386,7 +409,7 @@ function metaOf(h) {
   const roots = ME && ME.admin ? ROOTS.admin : ROOTS.user;
   const isId = /^\d+$/.test(b);
   if (a === "submit") return { h, level: 2, tab: -1, seg: 0, key: "submit" };
-  if (["task", "new", "edit", "students", "settings"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
+  if (["task", "new", "edit", "announce", "students", "settings"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
   return { h, level: 0, tab: roots[a] ?? 0, seg: (SEGS[a] || {})[b] || 0, key: a };
 }
 /* Mantiqiy "orqaga" manzili: ilovadan chiqib ketmaydi */
@@ -394,7 +417,7 @@ function parentOf(h) {
   const [, a = "", b = ""] = h.split("/");
   if (a === "submit" || a === "edit") return "#/task/" + b;
   if (a === "review" && /^\d+$/.test(b)) return "#/review";
-  if (a === "students" || a === "settings") return "#/more";
+  if (a === "students" || a === "settings" || a === "announce") return "#/more";
   return "#/";
 }
 function goBack() { location.replace(parentOf(location.hash.slice(1) || "/")); }
@@ -480,6 +503,7 @@ async function route(forced) {
     else if (a === "submit" && !adm) { out = await submitPage(b); }
     else if (a === "new" && adm) { out = await newTaskPage(); }
     else if (a === "edit" && adm) { out = await taskForm(b); }
+    else if (a === "announce" && adm) { out = await announcePage(); }
     else if (a === "review" && adm) { tab = "review"; out = !b || b === "graded" || b === "redo" ? await reviewTab(b || "pending", Number(c || 0)) : await reviewOne(b); if (b && !["graded", "redo"].includes(b)) tab = null; }
     else if (a === "stats" && adm) { tab = "stats"; out = await statsPage(b || "home"); }
     else if (a === "more" && adm) { tab = "more"; out = await morePage(); }
@@ -533,6 +557,7 @@ document.addEventListener("click", async (e) => {
     if (act === "pick") document.getElementById("file").click();
     else if (act === "close") { if (await confirmBox("Vazifani yopasizmi? O'quvchilar uni endi topshira olmaydi.")) { await api(`/tasks/${el.dataset.id}/close`, { method: "POST" }); toast("🔒 Vazifa yopildi"); location.hash = "#/"; } }
     else if (act === "del") { if (await confirmBox("Vazifa butunlay o'chirilsinmi? Bu qaytarilmaydi.")) { await api(`/tasks/${el.dataset.id}/delete`, { method: "POST" }); notify("success"); toast("🗑 O'chirildi"); location.hash = "#/"; } }
+    else if (act === "journal") { toast("Tayyorlanmoqda…"); await api("/journal", { method: "POST" }); notify("success"); toast("📒 Jurnal Telegram chatiga yuborildi"); }
     else if (act === "dl") { toast("Yuklanmoqda…"); const url = await fileUrl(el.dataset.id); const a = document.createElement("a"); a.href = url; a.download = "fayl"; document.body.appendChild(a); a.click(); a.remove(); }
     else if (act === "backup") { if (await confirmBox("Zahira nusxa kanalga va sizga yuborilsinmi?")) { toast("Yuborilmoqda…"); const r = await api("/backup", { method: "POST" }); notify("success"); toast(r.channel ? "✅ Kanalga va sizga yuborildi" : "Sizga yuborildi (kanal ulanmagan)"); } }
     else if (act === "setch" || act === "setgr") {

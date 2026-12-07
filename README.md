@@ -92,3 +92,9 @@ uchun o'quvchilar guruhga kirganda, yozganda yoki botga `/start` bosganda ro'yxa
 - Bot muddatdan **1 kun** va **2 soat** oldin vazifani topshirmagan o'quvchilarga eslatma yuboradi (`reminders.py`).
 - Muddatdan keyin: **qabul qilish** (ish «kechikdi» deb belgilanadi, ixtiyoriy 1–3 ball jarima) yoki **taqiqlash**.
 - O'qituvchi berilgan bahoni/izohni o'zgartirishi mumkin (o'quvchiga xabar boradi), vazifani tahrirlashi (ixtiyoriy xabar bilan) va o'chirishi mumkin. Topshirilgan ishi bor vazifa o'chmaydi, uni yopish kerak.
+
+## E'lonlar, tayyor izohlar va Excel jurnal
+
+- **📣 E'lon** (bot menyusi yoki Mini App → Ko'proq → «E'lon yuborish»): matn hamma o'quvchilarga yuboriladi, tarix saqlanadi.
+- **Tayyor izohlar:** baholashda izoh yozish o'rniga tugma bosiladi (botda va Mini App'da). Qaytarishda ham tayyor izohlar bor. Ro'yxat `service.py` dagi `QUICK_GOOD` / `QUICK_REDO`.
+- **📒 Jurnal** (`/journal` yoki Mini App → Ko'proq → «Excel jurnal»): o'quvchilar × vazifalar jadvali (ballar, o'rtacha, kechikkanlar belgisi) `.xlsx` fayl bo'lib Telegram'ga yuboriladi.

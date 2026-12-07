@@ -71,6 +71,16 @@ async def _send_many(bot: Bot, ids, text: str, kb=None) -> int:
     return sent
 
 
+QUICK_GOOD = ["Zo'r ish! 👏", "Barakalla!", "Yaxshi, lekin batafsilroq yozing", "Xatolar bor, e'tiborliroq bo'ling", "Yechim to'g'ri ✅"]
+QUICK_REDO = ["Yechimni to'liq ko'rsating", "Rasm aniq emas, qayta yuboring", "Hisoblashda xato bor, tekshiring", "Vazifa shartiga to'liq javob bering", "Muddatga ulgurib qayta topshiring"]
+
+
+async def send_announcement(bot: Bot, text: str) -> tuple[int, int]:
+    """E'lonni hamma o'quvchilarga yuboradi va tarixga yozadi. (e'lon id, yuborilganlar soni)."""
+    sent = await _send_many(bot, db.broadcast_ids(bool(cfg.group_id)), f"📣 E'lon\n\n{text}")
+    return db.add_announcement(text, sent), sent
+
+
 async def create_task(bot: Bot, title: str, description: str, deadline: str | None,
                       late_mode: str = "mark", late_penalty: int = 0) -> tuple[int, int]:
     """Vazifa yaratadi, arxivga yozadi va o'quvchilarga yuboradi. (vazifa id, yuborilganlar soni)."""

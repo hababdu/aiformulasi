@@ -116,6 +116,7 @@ async def api_me(request):
     return web.json_response({
         "id": request["uid"], "name": request["name"], "admin": request["admin"],
         "channel": bool(cfg.channel_id), "group": bool(cfg.group_id),
+        "quick": {"good": service.QUICK_GOOD, "redo": service.QUICK_REDO} if request["admin"] else None,
     })
 
 
@@ -443,6 +444,32 @@ async def api_students(request):
 
 
 @admin_only
+async def api_announce(request):
+    d = await body(request)
+    text = (d.get("text") or "").strip()
+    if not text:
+        return _err(400, "E'lon matnini yozing")
+    if len(text) > 3500:
+        return _err(400, "Matn juda uzun (3500 belgigacha)")
+    _, sent = await service.send_announcement(request.app["bot"], text)
+    return web.json_response({"ok": True, "sent": sent})
+
+
+@admin_only
+async def api_announcements(request):
+    rows = await asyncio.to_thread(db.list_announcements, 20)
+    return web.json_response({"items": [dict(r) for r in rows]})
+
+
+@admin_only
+async def api_journal(request):
+    """Excel jurnalni o'qituvchining Telegram chatiga yuboradi (WebView'da fayl yuklash ishonchsiz)."""
+    import admin_setup
+    await admin_setup.send_journal(request.app["bot"], request["uid"])
+    return web.json_response({"ok": True})
+
+
+@admin_only
 async def api_backup(request):
     bot: Bot = request.app["bot"]
     if cfg.channel_id:
@@ -513,6 +540,9 @@ def setup(app: web.Application, bot: Bot) -> None:
     r.add_post("/api/tasks/{id:\\d+}/update", api_update_task)
     r.add_post("/api/tasks/{id:\\d+}/delete", api_delete_task)
     r.add_post("/api/review/change", api_change_review)
+    r.add_post("/api/announce", api_announce)
+    r.add_get("/api/announcements", api_announcements)
+    r.add_post("/api/journal", api_journal)
     r.add_get("/api/submissions/{id:\\d+}", api_submission)
     r.add_get("/api/file/{id:\\d+}", api_file)
     r.add_post("/api/submit", api_submit)

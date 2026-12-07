@@ -184,3 +184,10 @@ input[type=datetime-local].field { min-height: 50px; color-scheme: light dark; }
 .stats .t1 b { color: var(--orange); } .stats .t2 b { color: var(--purple); } .stats .t3 b { color: var(--green); }
 .hero .points { background: linear-gradient(90deg, var(--orange), var(--red)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hero .points small { -webkit-text-fill-color: var(--hint); }
+
+.qchips { display: flex; gap: 6px; padding: 10px 12px 0; overflow-x: auto; scrollbar-width: none; }
+.qchips::-webkit-scrollbar { display: none; }
+.qchips button { flex: none; border: 0; border-radius: 14px; padding: 6px 11px; font: 500 13px/1.2 inherit; font-family: inherit; white-space: nowrap;
+  color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+.qchips button.r { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.qchips button:active { opacity: .6; }

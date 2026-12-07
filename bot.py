@@ -348,14 +348,37 @@ async def on_grade(cb: CallbackQuery, state: FSMContext):
     if grade == "redo":
         # Qaytarilgan ishda izoh majburiy: o'quvchi nimani tuzatishini bilishi kerak.
         await cb.message.answer(
-            "🔁 Qayta topshirish. O'quvchiga nimani tuzatish kerakligini yozing (izoh o'quvchiga yuboriladi):",
-            reply_markup=cancel_kb(),
+            "🔁 Qayta topshirish. O'quvchiga nimani tuzatish kerakligini yozing yoki tayyor izohni tanlang:",
+            reply_markup=quick_kb(True),
         )
     else:
         await cb.message.answer(
-            f"Baho: {grade}/10. Izoh yozing yoki tugmani bosing:", reply_markup=cancel_kb("⏭ Izohsiz")
+            f"Baho: {grade}/10. Izoh yozing yoki tayyor izohni tanlang:", reply_markup=quick_kb(False)
         )
     await cb.answer()
+
+
+def quick_kb(redo: bool):
+    """Tayyor izohlar: bosilsa, shu izoh bilan baholanadi."""
+    items = service.QUICK_REDO if redo else service.QUICK_GOOD
+    rows = [[InlineKeyboardButton(text=t, callback_data=f"qc:{i}")] for i, t in enumerate(items)]
+    rows.append([InlineKeyboardButton(text="❌ Bekor qilish", callback_data="cancel")])
+    if not redo:
+        rows.insert(-1, [InlineKeyboardButton(text="⏭ Izohsiz", callback_data="skip")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data.startswith("qc:"), Review.comment)
+async def on_quick_comment(cb: CallbackQuery, state: FSMContext, bot: Bot):
+    redo = (await state.get_data()).get("grade") == "redo"
+    items = service.QUICK_REDO if redo else service.QUICK_GOOD
+    try:
+        comment = items[int(cb.data.split(":")[1])]
+    except (ValueError, IndexError):
+        await cb.answer()
+        return
+    await cb.answer()
+    await finish_review(bot, cb.message.chat.id, state, comment)
 
 
 @router.message(Review.comment, F.text, NOT_MENU, TEXT_OR_SKIP)

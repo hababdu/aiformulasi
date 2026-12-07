@@ -78,6 +78,12 @@ def init_db():
                 comment TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS announcements (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                text TEXT NOT NULL,
+                sent INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
         # Eski bazalar uchun ustunlarni qo'shish (yangisida ustun bor, xato e'tiborsiz qoldiriladi)
@@ -129,6 +135,18 @@ def set_in_group(user_id: int, full_name: str, username: str | None, in_group: b
         )
         _commit(c)
         return changed
+
+
+def add_announcement(text: str, sent: int) -> int:
+    with closing(_conn()) as c:
+        cur = c.execute("INSERT INTO announcements (text, sent) VALUES (?, ?)", (text, sent))
+        _commit(c)
+        return cur.lastrowid
+
+
+def list_announcements(limit: int = 20) -> list:
+    with closing(_conn()) as c:
+        return c.execute("SELECT id, text, sent, created_at FROM announcements ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
 
 
 def broadcast_ids(group_only: bool) -> list[int]:

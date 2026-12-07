@@ -17,9 +17,17 @@ import archive
 import config as cfg
 import db
 import persist
-from ui import BTN_BACKUP, BTN_SETTINGS, NOT_CMD, NOT_MENU, cancel_kb
+from aiogram.types import BufferedInputFile
+
+import journal
+import service
+from ui import BTN_ANNOUNCE, BTN_BACKUP, BTN_JOURNAL, BTN_SETTINGS, NOT_CMD, NOT_MENU, cancel_kb
 
 router = Router()
+
+
+class Announce(StatesGroup):
+    text = State()
 
 
 class Setup(StatesGroup):
@@ -247,3 +255,61 @@ async def cb_connect(cb: CallbackQuery, bot: Bot, state: FSMContext):
     connect = connect_channel if kind == "setch" else connect_group
     await cb.answer()
     await cb.message.answer((await connect(bot, int(raw)))[1])
+
+
+# ======================= E'lon va Excel jurnal =======================
+@router.message(Command("announce"), admin_only)
+@router.message(F.text == BTN_ANNOUNCE, admin_only)
+async def cmd_announce(message: Message, state: FSMContext):
+    await state.set_state(Announce.text)
+    await message.answer("📣 E'lon matnini yozing. U hamma o'quvchilarga yuboriladi:", reply_markup=cancel_kb())
+
+
+@router.message(Announce.text, F.text, NOT_MENU, NOT_CMD, admin_only)
+async def announce_text(message: Message, state: FSMContext):
+    text = message.text.strip()
+    if len(text) > 3500:
+        await message.answer("Matn juda uzun (3500 belgigacha).", reply_markup=cancel_kb())
+        return
+    await state.update_data(text=text)
+    n = len([i for i in db.broadcast_ids(bool(cfg.group_id)) if not cfg.is_admin(i)])
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=f"✅ Yuborish ({n} ta)", callback_data="ann:send"),
+        InlineKeyboardButton(text="❌ Bekor qilish", callback_data="cancel"),
+    ]])
+    await message.answer(f"📣 E'lon\n\n{text}", reply_markup=kb)
+
+
+@router.callback_query(F.data == "ann:send", Announce.text)
+async def announce_send(cb: CallbackQuery, bot: Bot, state: FSMContext):
+    if not cfg.is_admin(cb.from_user.id):
+        await cb.answer("Faqat o'qituvchi uchun", show_alert=True)
+        return
+    text = (await state.get_data()).get("text")
+    await state.clear()
+    await cb.answer()
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    if not text:
+        await cb.message.answer("E'lon matni topilmadi, qaytadan boshlang.")
+        return
+    _, sent = await service.send_announcement(bot, text)
+    await cb.message.answer(f"✅ E'lon {sent} ta o'quvchiga yuborildi.")
+
+
+@router.message(Command("journal"), admin_only)
+@router.message(F.text == BTN_JOURNAL, admin_only)
+async def cmd_journal(message: Message, bot: Bot, state: FSMContext):
+    await state.clear()
+    await send_journal(bot, message.chat.id)
+
+
+async def send_journal(bot: Bot, chat_id: int) -> None:
+    import asyncio
+    from datetime import datetime
+
+    data = await asyncio.to_thread(journal.build)
+    name = f"jurnal_{datetime.now().strftime('%Y-%m-%d')}.xlsx"
+    await bot.send_document(chat_id, BufferedInputFile(data, filename=name), caption="📒 Excel jurnal: o'quvchilar × vazifalar")
