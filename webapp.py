@@ -16,6 +16,7 @@ from aiohttp import web
 
 import admin_setup
 import archive
+import badges
 import config as cfg
 import db
 import deadline as dl
@@ -281,13 +282,20 @@ async def api_profile(request):
         "rank": sm["rank"], "ranked_total": sm["ranked_total"], "submitted": sm["submitted"],
         "total_tasks": sm["total_tasks"], "missing": sm["active_missing"],
         "items": [{"task_id": r["task_id"], "task": r["task_title"], **sub_json(r)} for r in rows],
+        "badges": await asyncio.to_thread(badges.for_user, uid),
     })
 
 
 async def api_ranking(request):
     snap = await asyncio.to_thread(db.stats_snapshot, cfg.ADMIN_IDS)
-    rk = stats.ranked(snap)
     me = request["uid"]
+    if request.query.get("period") == "week":
+        wk = await asyncio.to_thread(db.weekly_points, dl.week_start_utc(), cfg.ADMIN_IDS)
+        top = [{"place": i, "id": s["id"], "name": s["full_name"], "points": pts(s["points"]), "avg": None,
+                "graded": s["graded"], "me": s["id"] == me} for i, s in enumerate(wk[:20], 1)]
+        mine = next(({"place": i, "points": pts(s["points"])} for i, s in enumerate(wk, 1) if s["id"] == me), None)
+        return web.json_response({"top": top, "me": mine, "total": len(wk), "without": 0, "period": "week"})
+    rk = stats.ranked(snap)
     top = [{"place": i, "id": s["id"], "name": s["full_name"], "points": pts(s["points"]),
             "avg": s["avg"], "graded": s["graded"], "me": s["id"] == me}
            for i, s in enumerate(rk[:20], 1)]

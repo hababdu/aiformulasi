@@ -186,18 +186,25 @@ async function profilePage() {
     <div class="stats"><div class="t1"><i>⭐</i><b>${p.graded ? fmt(p.avg) : "–"}</b><span>O'rtacha</span></div>
       <div class="t2"><i>🏆</i><b>${p.rank ? p.rank + "-o'rin" : "–"}</b><span>${p.ranked_total ? p.ranked_total + " tadan" : "Reyting"}</span></div>
       <div class="t3"><i>✅</i><b>${p.submitted}/${p.total_tasks}</b><span>Topshirilgan</span></div></div>` +
-    section("⭐ Ishlar bo'yicha ballar", rows) + section("🚩 Topshirilmagan vazifalar", miss) + (rows || miss ? "" : empty("⭐", "Hali ball yo'q", "Birinchi vazifani topshiring"));
+    badgeGrid(p.badges) + section("⭐ Ishlar bo'yicha ballar", rows) + section("🚩 Topshirilmagan vazifalar", miss) + (rows || miss ? "" : empty("⭐", "Hali ball yo'q", "Birinchi vazifani topshiring"));
 }
 
+function badgeGrid(bs) {
+  if (!bs || !bs.length) return "";
+  const got = bs.filter((b) => b.earned).length;
+  return `<div class="section-title">🎖 Nishonlar · ${got}/${bs.length}</div><div class="section"><div class="badges">` +
+    bs.map((b) => `<div class="badge-i ${b.earned ? "on" : ""}" data-b="${esc(b.id)}"><i>${b.emoji}</i><b>${esc(b.title)}</b><span>${esc(b.earned ? b.desc : b.progress || b.desc)}</span></div>`).join("") + "</div></div>";
+}
 const MEDAL = ["🥇", "🥈", "🥉"];
-async function rankingPage() {
-  const r = await api("/ranking");
-  if (!r.top.length) return empty("🏆", "Reyting bo'sh", "Birinchi baholar qo'yilgach, ro'yxat shakllanadi");
+async function rankingPage(period = "") {
+  const r = await api("/ranking" + (period === "week" ? "?period=week" : ""));
+  const tabs = seg([["", "🏆 Hammasi", "#/ranking"], ["week", "📅 Hafta", "#/ranking/week"]], period, "ranking");
+  if (!r.top.length) return tabs + empty(period === "week" ? "📅" : "🏆", period === "week" ? "Bu hafta hali baho yo'q" : "Reyting bo'sh", period === "week" ? "Hafta dushanba kuni boshlanadi" : "Birinchi baholar qo'yilgach, ro'yxat shakllanadi");
   const list = r.top.map((s) => `<div class="cell ${s.me ? "me" : ""}"><span class="place ${s.place > 3 ? "num" : ""}">${s.place <= 3 ? MEDAL[s.place - 1] : s.place}</span>
-      ${ava(s.name)}<span class="body"><div class="title">${esc(s.name)}${s.me ? ' <span class="hint">(siz)</span>' : ""}</div><div class="sub">O'rtacha ${fmt(s.avg)} · ${s.graded} ta ish</div></span>
+      ${ava(s.name)}<span class="body"><div class="title">${esc(s.name)}${s.me ? ' <span class="hint">(siz)</span>' : ""}</div><div class="sub">${s.avg != null ? "O'rtacha " + fmt(s.avg) + " · " : ""}${s.graded} ta ish</div></span>
       <span class="val" style="color:var(--text);font-weight:600">${fmt(s.points)}</span></div>`).join("");
   const me = r.me && r.me.place > r.top.length ? section("Sizning o'rningiz", `<div class="cell me"><span class="place num">${r.me.place}</span><span class="body"><div class="title">Siz</div></span><span class="val" style="color:var(--text);font-weight:600">${fmt(r.me.points)}</span></div>`) : "";
-  return section("Yig'ilgan ball bo'yicha", list, r.without ? `Hali bahosi yo'q: ${r.without} ta o'quvchi` : "") + me;
+  return tabs + section(period === "week" ? "Shu haftadagi ball (dushanbadan)" : "Yig'ilgan ball bo'yicha", list, r.without ? `Hali bahosi yo'q: ${r.without} ta o'quvchi` : "") + me;
 }
 
 /* ---------- Ekranlar: o'qituvchi ---------- */
@@ -400,7 +407,7 @@ async function settingsPage() {
 const REDUCE = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(.22,.8,.24,1)";
 const ROOTS = { admin: { "": 0, review: 1, stats: 2, more: 3 }, user: { "": 0, profile: 1, ranking: 2 } };
-const SEGS = { review: { graded: 1, redo: 2 }, stats: { tasks: 1, top: 2, missing: 3 } };
+const SEGS = { review: { graded: 1, redo: 2 }, stats: { tasks: 1, top: 2, missing: 3 }, ranking: { week: 1 } };
 let prevMeta = null, saved = {}, prevSeg = {};
 
 /* Manzildan: bo'lim (tab), chuqurlik (level), segment tartibi */
@@ -498,7 +505,7 @@ async function route(forced) {
     const adm = ME.admin;
     if (!a) { tab = "tasks"; out = adm ? await adminTasks() : await studentTasks(); }
     else if (a === "profile" && !adm) { tab = "profile"; out = await profilePage(); }
-    else if (a === "ranking") { tab = "ranking"; out = await rankingPage(); }
+    else if (a === "ranking") { tab = "ranking"; out = await rankingPage(b || ""); }
     else if (a === "task") { out = await taskPage(b); }
     else if (a === "submit" && !adm) { out = await submitPage(b); }
     else if (a === "new" && adm) { out = await newTaskPage(); }

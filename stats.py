@@ -5,7 +5,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 import config as cfg
+import badges
 import db
+import deadline as dl
 from ui import BTN_CHECKED, BTN_PROFILE, BTN_RANKING, BTN_STATS
 
 router = Router()
@@ -111,6 +113,22 @@ def ranked(snap: dict) -> list[dict]:
     return r
 
 
+def weekly_text(user_id: int | None = None, limit: int = 5) -> str:
+    """Haftalik reyting matni (shu hafta topshirilgan va baholangan ishlar)."""
+    wk = db.weekly_points(dl.week_start_utc(), cfg.ADMIN_IDS)
+    if not wk:
+        return "📅 Haftalik reyting\n\nBu hafta hali baholangan ish yo'q."
+    out = ["📅 Haftalik reyting (dushanbadan beri)", ""]
+    for i, s in enumerate(wk[:limit], 1):
+        me = "  👈 siz" if s["id"] == user_id else ""
+        out.append(f"{MEDALS[i - 1] if i <= 3 else f'{i}.'} {s['full_name']} – ⭐ {fmt_pts(s['points'])}{me}")
+    if user_id is not None:
+        place = next((i for i, s in enumerate(wk, 1) if s["id"] == user_id), None)
+        if place and place > limit:
+            out += ["…", f"{place}. Siz – ⭐ {fmt_pts(wk[place - 1]['points'])}"]
+    return "\n".join(out)
+
+
 def fmt_pts(v: float) -> str:
     return str(int(v)) if float(v).is_integer() else f"{v:.1f}"
 
@@ -129,6 +147,7 @@ def view_top(snap: dict) -> str:
     nograde = len(snap["students"]) - len(rk)
     if nograde:
         out += ["", f"Hali bahosi yo'q: {nograde} ta o'quvchi"]
+    out += ["", weekly_text(None, 5)]
     return _cut("\n".join(out))
 
 
@@ -268,6 +287,9 @@ def profile_text(user, rows) -> str:
         out.append("  " + "  ".join(x for x in (f"⏳ tekshirilmoqda: {pend}" if pend else "", f"🔁 qaytarilgan: {redo}" if redo else "") if x))
     if sm["active_missing"]:
         out.append("⚠️ Topshirilmagan: " + ", ".join(sm["active_missing"][:5]))
+    bl = [b for b in badges.for_user(user.id) if b["earned"]]
+    if bl:
+        out += ["", "🎖 Nishonlar: " + "  ".join(f"{b['emoji']} {b['title']}" for b in bl)]
     graded = [r for r in rows if r["status"] == "graded"]
     if graded:
         out += ["", "Ishlar bo'yicha ballar:"]
@@ -302,4 +324,5 @@ async def student_ranking(message: Message, state: FSMContext):
         out += ["…", f"{sm['rank']}. Siz – ⭐ {fmt_pts(sm['points'])}"]
     elif not sm["rank"]:
         out += ["", "Siz hali reytingda yo'qsiz: birinchi bahoni kuting."]
+    out += ["", weekly_text(message.from_user.id)]
     await message.answer(_cut("\n".join(out)))

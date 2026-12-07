@@ -78,6 +78,7 @@ def init_db():
                 comment TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE IF NOT EXISTS announcements (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 text TEXT NOT NULL,
@@ -426,6 +427,56 @@ def stats_snapshot(exclude=()) -> dict:
         "subs": subs,
         "avg": avg(s["num"] for s in subs),
     }
+
+
+def user_latest_tasks(user_id: int) -> list:
+    """O'quvchining har bir vazifadagi oxirgi topshirig'i (vazifa tartibida) va urinishlar soni."""
+    with closing(_conn()) as c:
+        return c.execute(
+            """SELECT s.task_id, s.status, s.grade, s.late, s.created_at,
+                      (SELECT COUNT(*) FROM submissions x WHERE x.task_id=s.task_id AND x.user_id=s.user_id) AS attempts
+               FROM submissions s
+               WHERE s.user_id=? AND s.id IN (SELECT MAX(id) FROM submissions WHERE user_id=? GROUP BY task_id)
+               ORDER BY s.task_id""",
+            (user_id, user_id),
+        ).fetchall()
+
+
+def weekly_points(since_utc: str, exclude=()) -> list[dict]:
+    """Shu haftada topshirilgan va baholangan ishlar bo'yicha ballar (kechikish jarimasi bilan)."""
+    with closing(_conn()) as c:
+        rows = c.execute(
+            """SELECT s.user_id, u.full_name, s.grade, s.late, t.late_penalty
+               FROM submissions s JOIN tasks t ON t.id=s.task_id JOIN users u ON u.id=s.user_id
+               WHERE s.status='graded' AND s.created_at >= ?
+                 AND s.id IN (SELECT MAX(id) FROM submissions GROUP BY task_id, user_id)""",
+            (since_utc,),
+        ).fetchall()
+    acc: dict[int, dict] = {}
+    for r in rows:
+        if r["user_id"] in exclude:
+            continue
+        n = _num(r["grade"])
+        if n is None:
+            continue
+        if r["late"]:
+            n = max(0.0, n - (r["late_penalty"] or 0))
+        a = acc.setdefault(r["user_id"], {"id": r["user_id"], "full_name": r["full_name"], "points": 0.0, "graded": 0})
+        a["points"] += n
+        a["graded"] += 1
+    return sorted(acc.values(), key=lambda a: (-a["points"], a["full_name"]))
+
+
+def get_meta(key: str) -> str | None:
+    with closing(_conn()) as c:
+        r = c.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else None
+
+
+def set_meta(key: str, value: str) -> None:
+    with closing(_conn()) as c:
+        c.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+        _commit(c)
 
 
 def student_summary(user_id: int) -> dict:

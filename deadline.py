@@ -9,6 +9,13 @@ FORMATS = (
 DB_FMT = "%Y-%m-%d %H:%M:%S"
 
 
+def week_start_utc(now: datetime | None = None) -> str:
+    """Joriy haftaning boshi (dushanba 00:00, O'zbekiston vaqti) – UTC «YYYY-MM-DD HH:MM:SS»."""
+    n = (now or now_utc()).astimezone(UZ)
+    start = (n - timedelta(days=n.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    return start.astimezone(timezone.utc).strftime(DB_FMT)
+
+
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 

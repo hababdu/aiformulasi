@@ -7,6 +7,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 import archive
 import config as cfg
+import badges
 import db
 import deadline as dl
 
@@ -133,6 +134,7 @@ async def apply_review(bot: Bot, sub_id: int, grade: str, comment: str | None) -
         return "need_comment", False
 
     redo_kb = None
+    before = badges.earned_ids(s["user_id"])
     if grade == "redo":
         db.review_submission(s["id"], "redo", None, comment)
         text = f"🔁 «{s['task_title']}» vazifangizni qayta topshiring."
@@ -150,6 +152,8 @@ async def apply_review(bot: Bot, sub_id: int, grade: str, comment: str | None) -
         text += f"\n⭐ Jami ballingiz: {fmt_points(db.student_summary(s['user_id'])['points'])}"
         if comment:
             text += f"\n💬 Izoh: {comment}"
+        for b in badges.new_badges(before, s["user_id"]):
+            text += f"\n\n🎖 Yangi nishon: {b['emoji']} {b['title']}!"
     archive.fire(archive.log_review(bot, s["id"]))
     try:
         await bot.send_message(s["user_id"], text, reply_markup=redo_kb)

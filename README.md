@@ -98,3 +98,9 @@ uchun o'quvchilar guruhga kirganda, yozganda yoki botga `/start` bosganda ro'yxa
 - **📣 E'lon** (bot menyusi yoki Mini App → Ko'proq → «E'lon yuborish»): matn hamma o'quvchilarga yuboriladi, tarix saqlanadi.
 - **Tayyor izohlar:** baholashda izoh yozish o'rniga tugma bosiladi (botda va Mini App'da). Qaytarishda ham tayyor izohlar bor. Ro'yxat `service.py` dagi `QUICK_GOOD` / `QUICK_REDO`.
 - **📒 Jurnal** (`/journal` yoki Mini App → Ko'proq → «Excel jurnal»): o'quvchilar × vazifalar jadvali (ballar, o'rtacha, kechikkanlar belgisi) `.xlsx` fayl bo'lib Telegram'ga yuboriladi.
+
+## Nishonlar va haftalik reyting
+
+- 8 ta nishon (`badges.py`): Birinchi qadam, Mehnatkash, Mukammal, Seriya, Intizomli, Qaytish, Uchlik, Peshqadam. Profilda (bot va Mini App) ko'rinadi, olinmaganlarida qancha qolgani yoziladi. Yangi nishon olinganda o'quvchiga baho xabari bilan birga xabar boradi.
+- **Haftalik reyting**: dushanbadan (O'zbekiston vaqti) shu hafta topshirilgan va baholangan ishlar bo'yicha. Mini App → Reyting → «Hafta», botda esa «🏆 Reyting» ostida.
+- Har **yakshanba 20:00** dan keyin haftalik natijalar hamma o'quvchilarga bir marta yuboriladi.

@@ -52,10 +52,37 @@ async def run_once(bot: Bot) -> int:
     return sent
 
 
+async def weekly_digest(bot: Bot, now=None) -> int:
+    """Yakshanba 20:00 dan keyin (O'zbekiston vaqti) haftalik reytingni bir marta yuboradi.
+    Qaytaradi: yuborilgan xabarlar soni."""
+    import stats
+
+    n = (now or dl.now_utc()).astimezone(dl.UZ)
+    if n.weekday() != 6 or n.hour < 20:
+        return 0
+    week = dl.week_start_utc(n)
+    if await asyncio.to_thread(db.get_meta, "digest_week") == week:
+        return 0
+    await asyncio.to_thread(db.set_meta, "digest_week", week)  # avval belgilaymiz: takror yuborilmasin
+    wk = await asyncio.to_thread(db.weekly_points, week, cfg.ADMIN_IDS)
+    if not wk:
+        return 0
+    sent = 0
+    for uid in db.broadcast_ids(bool(cfg.group_id)):
+        try:
+            await bot.send_message(uid, "📅 Hafta yakunlandi!\n\n" + stats.weekly_text(uid if not cfg.is_admin(uid) else None))
+            sent += 1
+        except Exception:
+            pass
+        await asyncio.sleep(0.04)
+    return sent
+
+
 async def reminder_loop(bot: Bot) -> None:
     while True:
         await asyncio.sleep(CHECK)
         try:
             await run_once(bot)
+            await weekly_digest(bot)
         except Exception:
             logging.exception("Eslatmalarni yuborishda xato")
