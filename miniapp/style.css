@@ -41,7 +41,7 @@ body { overflow-x: clip; }
 .cell:active { background: color-mix(in srgb, var(--hint) 14%, transparent); }
 .cell + .cell::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; border-top: .5px solid var(--sep); }
 .cell.has-icon + .cell::before { left: 58px; }
-.cell .ico { flex: none; width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; color: #fff; }
+.cell .ico { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, color-mix(in srgb, var(--c) 72%, #fff), var(--c)); box-shadow: 0 1px 3px color-mix(in srgb, var(--c) 45%, transparent); }
 .cell .ico svg { width: 18px; height: 18px; }
 .cell .body { flex: 1; min-width: 0; padding: 8px 0; }
 .cell .title { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -176,3 +176,11 @@ input[type=datetime-local].field { min-height: 50px; color-scheme: light dark; }
 .chips button { flex: 1; height: 40px; border: 0; border-radius: 10px; font: 600 15px/1 inherit; font-family: inherit; color: var(--text); background: var(--bg); transition: background-color .15s, color .15s, transform .14s; }
 .chips button.on { background: var(--button); color: var(--button-text); }
 .chips button:active { transform: scale(.94); }
+
+.ava { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 14px; font-weight: 600; margin-right: 12px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--c) 70%, #fff), var(--c)); box-shadow: 0 1px 3px color-mix(in srgb, var(--c) 45%, transparent); }
+.stats > div { position: relative; }
+.stats > div i { font-style: normal; display: block; font-size: 20px; margin-bottom: 2px; }
+.stats .t1 b { color: var(--orange); } .stats .t2 b { color: var(--purple); } .stats .t3 b { color: var(--green); }
+.hero .points { background: linear-gradient(90deg, var(--orange), var(--red)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero .points small { -webkit-text-fill-color: var(--hint); }

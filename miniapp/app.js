@@ -25,27 +25,36 @@ const I = { // 24x24 chiziqli ikonkalar
   plus: '<path d="M12 5v14M5 12h14"/>', people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2 .7 3.5 2.6 3.5 5.7"/>',
   box: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="m4 8 8 4 8-4M12 12v8"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   clip: '<path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.2 17.2a1.7 1.7 0 0 1-2.4-2.4L14.5 7"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>', pencil: '<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="m14.5 6.5 3 3"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>', star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  redo: '<path d="M4 12a8 8 0 1 1 2.6 5.9"/><path d="M4 18v-5h5"/>', hourglass: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>', flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
 const CHEV = '<svg class="chev" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m1 1 6 6-6 6"/></svg>';
 
-function cell({ href, icon, color, title, sub, val, chev = true, cls = "", wrap = false, action, id }) {
+function cell({ lead, href, icon, color, title, sub, val, chev = true, cls = "", wrap = false, action, id }) {
   const tag = href || action ? "a" : "div";
   const attrs = (href ? ` href="${href}"` : "") + (action ? ` data-action="${action}" href="javascript:void(0)"` : "") + (id != null ? ` data-id="${esc(id)}"` : "");
-  return `<${tag} class="cell ${icon ? "has-icon" : ""} ${cls}"${attrs}>` +
-    (icon ? `<span class="ico" style="background:${color || "var(--button)"}">${svg(icon)}</span>` : "") +
+  return `<${tag} class="cell ${icon || lead ? "has-icon" : ""} ${cls}"${attrs}>` +
+    (lead ? lead : "") + (icon ? `<span class="ico" style="--c:${color || "var(--button)"}">${svg(icon)}</span>` : "") +
     `<span class="body"><div class="title ${wrap ? "wrap" : ""}">${title}</div>${sub ? `<div class="sub ${wrap ? "wrap" : ""}">${sub}</div>` : ""}</span>` +
     (val != null ? `<span class="val">${val}</span>` : "") + (chev && (href || action) ? CHEV : "") + `</${tag}>`;
 }
 const section = (title, inner, note) => (inner ? `${title ? `<div class="section-title">${esc(title)}</div>` : ""}<div class="section">${inner}</div>${note ? `<div class="section-note">${note}</div>` : ""}` : "");
 const empty = (emoji, t, s = "") => `<div class="empty"><div class="big">${emoji}</div><b>${esc(t)}</b>${esc(s)}</div>`;
 const seg = (items, cur, key) => `<div class="seg" data-key="${key}">${items.map(([k, label, href]) => `<a href="${href}" class="${k === cur ? "on" : ""}">${label}</a>`).join("")}</div>`;
+const PAL = ["#ff6b6b", "#ff9f43", "#feca57", "#1dd1a1", "#48dbfb", "#54a0ff", "#a29bfe", "#f368e0", "#ff7aa2", "#26c6da"];
+const hue = (n) => { let h = 0; for (const c of String(n || "?")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PAL[h % PAL.length]; };
+const ava = (n) => `<span class="ava" style="--c:${hue(n)}">${esc((n || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase())}</span>`;
+const stIcon = (s, overdue) => !s ? (overdue ? { icon: "flag", color: "var(--red)" } : { icon: "star", color: "var(--button)" })
+  : s.status === "graded" ? { icon: "check", color: "var(--green)" } : s.status === "redo" ? { icon: "redo", color: "var(--red)" } : { icon: "hourglass", color: "var(--orange)" };
 function pill(s) {
-  if (!s) return '<span class="pill blue">Yangi</span>';
-  if (s.status === "graded") return `<span class="pill green">${esc(s.grade)}/10</span>`;
-  if (s.status === "redo") return '<span class="pill red">Qaytarilgan</span>';
-  return '<span class="pill orange">Tekshirilmoqda</span>';
+  if (!s) return '<span class="pill blue">🆕 Yangi</span>';
+  if (s.status === "graded") return `<span class="pill green">✅ ${esc(s.grade)}/10</span>`;
+  if (s.status === "redo") return '<span class="pill red">🔁 Qaytarilgan</span>';
+  return '<span class="pill orange">⏳ Tekshirilmoqda</span>';
 }
 const dt = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : ""; };
 
@@ -108,7 +117,7 @@ let currentTab = "tasks";
 /* ---------- Ekranlar: o'quvchi ---------- */
 async function studentTasks() {
   const { tasks } = await api("/tasks");
-  return section("Faol vazifalar", tasks.map((t) => cell({ href: "#/task/" + t.id, title: esc(t.title), sub: t.deadline ? (t.overdue ? "⌛ Muddat o'tgan: " : "⏰ ") + esc(t.deadline) : "Muddatsiz", val: pill(t.mine), wrap: true })).join("")) ||
+  return section("📚 Faol vazifalar", tasks.map((t) => cell({ href: "#/task/" + t.id, ...stIcon(t.mine, t.overdue), title: esc(t.title), sub: t.deadline ? (t.overdue ? "⌛ Muddat o'tgan: " : "⏰ ") + esc(t.deadline) : "Muddatsiz", val: pill(t.mine), wrap: true })).join("")) ||
     empty("📚", "Hozircha vazifa yo'q", "Yangi vazifa berilganda shu yerda ko'rinadi");
 }
 
@@ -130,7 +139,7 @@ async function taskPage(id) {
       ${s.comment ? `<div class="quote" style="margin-top:8px">💬 ${esc(s.comment)}</div>` : ""}</div>`).join('<div style="border-top:.5px solid var(--sep);margin-left:14px"></div>');
   const html = `<div class="section"><div class="pad"><h1 class="h1">${esc(t.title)}</h1><p class="p">${esc(t.description)}</p>
       ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}${lateInfo(t)}</div></div>` +
-    section("Mening topshiriqlarim", hist) +
+    section("🗂 Mening topshiriqlarim", hist) +
     (!t.active ? `<div class="section-note">Bu vazifa yopilgan.</div>` : (!canSubmit && t.why && !last) ? `<div class="section-note" style="color:var(--red)">${esc(t.why)}</div>` : last && last.status === "pending" ? `<div class="section-note">Ishingiz tekshirilmoqda. Natija chiqqach, bot sizga xabar yuboradi.</div>` : last && last.status === "graded" ? `<div class="section-note">Bu vazifa baholangan.</div>` : "");
   return { html, after: () => canSubmit && setMain(last ? "Qayta topshirish" : "Topshirish", () => (location.hash = "#/submit/" + id)) };
 }
@@ -169,14 +178,14 @@ async function submitPage(id) {
 const initials = (n) => (n || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 async function profilePage() {
   const p = await api("/profile");
-  const rows = p.items.map((i) => cell({ href: "#/task/" + i.task_id, title: esc(i.task), sub: i.comment ? "💬 " + esc(i.comment) : dt(i.created_at), val: pill(i), wrap: true })).join("");
-  const miss = p.missing.map((m) => cell({ title: esc(m), chev: false, sub: "Topshirilmagan" })).join("");
-  return `<div class="hero"><div class="avatar">${esc(initials(p.name))}</div><div class="name">${esc(p.name)}</div>
-      <div class="points">${fmt(p.points)} <small>ball</small></div></div>
-    <div class="stats"><div><b>${p.graded ? fmt(p.avg) : "–"}</b><span>O'rtacha</span></div>
-      <div><b>${p.rank ? p.rank + "-o'rin" : "–"}</b><span>${p.ranked_total ? p.ranked_total + " tadan" : "Reyting"}</span></div>
-      <div><b>${p.submitted}/${p.total_tasks}</b><span>Topshirilgan</span></div></div>` +
-    section("Ishlar bo'yicha ballar", rows) + section("Topshirilmagan vazifalar", miss) + (rows || miss ? "" : empty("⭐", "Hali ball yo'q", "Birinchi vazifani topshiring"));
+  const rows = p.items.map((i) => cell({ href: "#/task/" + i.task_id, ...stIcon(i), title: esc(i.task), sub: i.comment ? "💬 " + esc(i.comment) : dt(i.created_at), val: pill(i), wrap: true })).join("");
+  const miss = p.missing.map((m) => cell({ icon: "flag", color: "var(--red)", title: esc(m), chev: false, sub: "Topshirilmagan" })).join("");
+  return `<div class="hero"><div class="avatar" style="background:linear-gradient(135deg,${hue(p.name)},var(--button))">${esc(initials(p.name))}</div><div class="name">${esc(p.name)}</div>
+      <div class="points">🌟 ${fmt(p.points)} <small>ball</small></div></div>
+    <div class="stats"><div class="t1"><i>⭐</i><b>${p.graded ? fmt(p.avg) : "–"}</b><span>O'rtacha</span></div>
+      <div class="t2"><i>🏆</i><b>${p.rank ? p.rank + "-o'rin" : "–"}</b><span>${p.ranked_total ? p.ranked_total + " tadan" : "Reyting"}</span></div>
+      <div class="t3"><i>✅</i><b>${p.submitted}/${p.total_tasks}</b><span>Topshirilgan</span></div></div>` +
+    section("⭐ Ishlar bo'yicha ballar", rows) + section("🚩 Topshirilmagan vazifalar", miss) + (rows || miss ? "" : empty("⭐", "Hali ball yo'q", "Birinchi vazifani topshiring"));
 }
 
 const MEDAL = ["🥇", "🥈", "🥉"];
@@ -184,7 +193,7 @@ async function rankingPage() {
   const r = await api("/ranking");
   if (!r.top.length) return empty("🏆", "Reyting bo'sh", "Birinchi baholar qo'yilgach, ro'yxat shakllanadi");
   const list = r.top.map((s) => `<div class="cell ${s.me ? "me" : ""}"><span class="place ${s.place > 3 ? "num" : ""}">${s.place <= 3 ? MEDAL[s.place - 1] : s.place}</span>
-      <span class="body"><div class="title">${esc(s.name)}${s.me ? ' <span class="hint">(siz)</span>' : ""}</div><div class="sub">O'rtacha ${fmt(s.avg)} · ${s.graded} ta ish</div></span>
+      ${ava(s.name)}<span class="body"><div class="title">${esc(s.name)}${s.me ? ' <span class="hint">(siz)</span>' : ""}</div><div class="sub">O'rtacha ${fmt(s.avg)} · ${s.graded} ta ish</div></span>
       <span class="val" style="color:var(--text);font-weight:600">${fmt(s.points)}</span></div>`).join("");
   const me = r.me && r.me.place > r.top.length ? section("Sizning o'rningiz", `<div class="cell me"><span class="place num">${r.me.place}</span><span class="body"><div class="title">Siz</div></span><span class="val" style="color:var(--text);font-weight:600">${fmt(r.me.points)}</span></div>`) : "";
   return section("Yig'ilgan ball bo'yicha", list, r.without ? `Hali bahosi yo'q: ${r.without} ta o'quvchi` : "") + me;
@@ -194,21 +203,21 @@ async function rankingPage() {
 async function adminTasks() {
   const { tasks } = await api("/tasks");
   const act = tasks.filter((t) => t.active), done = tasks.filter((t) => !t.active);
-  const row = (t) => cell({ href: "#/task/" + t.id, title: esc(t.title), wrap: true,
+  const row = (t) => cell({ href: "#/task/" + t.id, icon: t.pending ? "hourglass" : "tasks", color: t.pending ? "var(--orange)" : "var(--blue)", title: esc(t.title), wrap: true,
     sub: `<div class="bar" style="margin:6px 0 4px"><i style="width:0" data-w="${pct(t.submitted, t.students)}"></i></div>${t.submitted}/${t.students} topshirdi${t.pending ? ` · <span style="color:var(--orange)">${t.pending} ta tekshirilmagan</span>` : ""}`, chev: true });
-  return section("", cell({ href: "#/new", icon: "plus", color: "var(--button)", title: '<span style="color:var(--link)">Yangi vazifa</span>' })) +
-    section("Faol vazifalar", act.map(row).join("")) + section("Yopilgan", done.slice(0, 10).map((t) => cell({ href: "#/task/" + t.id, title: esc(t.title), val: `${t.submitted}/${t.students}` })).join("")) +
+  return section("", cell({ href: "#/new", icon: "plus", color: "var(--green)", title: '<span style="color:var(--link)">Yangi vazifa</span>' })) +
+    section("🟢 Faol vazifalar", act.map(row).join("")) + section("🔒 Yopilgan", done.slice(0, 10).map((t) => cell({ href: "#/task/" + t.id, icon: "lock", color: "var(--hint)", title: esc(t.title), val: `${t.submitted}/${t.students}` })).join("")) +
     (tasks.length ? "" : empty("📋", "Vazifa yo'q", "«Yangi vazifa» tugmasi bilan birinchisini bering"));
 }
 
 async function adminTask(t) {
-  const list = t.submissions.map((s) => cell({ href: "#/review/" + s.id, title: esc(s.who), sub: (s.username ? "@" + esc(s.username) : dt(s.created_at)) + (s.late ? " · kechikdi" : ""), val: pill(s) })).join("");
+  const list = t.submissions.map((s) => cell({ href: "#/review/" + s.id, ...stIcon(s), title: esc(s.who), sub: (s.username ? "@" + esc(s.username) : dt(s.created_at)) + (s.late ? " · kechikdi" : ""), val: pill(s) })).join("");
   const html = `<div class="section"><div class="pad"><h1 class="h1">${esc(t.title)}</h1><p class="p">${esc(t.description)}</p>
       ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}${lateInfo(t)}</div></div>` +
-    section(`Topshirganlar (${t.submissions.length})`, list) +
-    section("", cell({ href: "#/edit/" + t.id, icon: "gear", color: "var(--button)", title: "Tahrirlash" }) +
-      (t.active ? cell({ action: "close", id: t.id, icon: "lock", color: "var(--red)", title: "Vazifani yopish", cls: "danger", chev: false }) : "") +
-      cell({ action: "del", id: t.id, icon: "lock", color: "var(--red)", title: "O'chirish", cls: "danger", chev: false })) +
+    section(`📥 Topshirganlar (${t.submissions.length})`, list) +
+    section("", cell({ href: "#/edit/" + t.id, icon: "pencil", color: "var(--blue)", title: "Tahrirlash" }) +
+      (t.active ? cell({ action: "close", id: t.id, icon: "lock", color: "var(--orange)", title: "Vazifani yopish", cls: "danger", chev: false }) : "") +
+      cell({ action: "del", id: t.id, icon: "trash", color: "var(--red)", title: "O'chirish", cls: "danger", chev: false })) +
     (t.active ? "" : '<div class="section-note">Bu vazifa yopilgan.</div>');
   return { html };
 }
@@ -290,7 +299,7 @@ async function reviewTab(kind = "pending", page = 0) {
   const tabs = seg([["pending", "Kutilmoqda", "#/review"], ["graded", "Baholangan", "#/review/graded"], ["redo", "Qaytarilgan", "#/review/redo"]], kind, "review");
   if (kind !== "pending") {
     const r = await api(`/checked?kind=${kind}&page=${page}`);
-    const list = r.items.map((i) => cell({ href: "#/review/" + i.id, title: esc(i.who), sub: esc(i.task) + (i.comment ? " · 💬 " + esc(i.comment) : ""), val: kind === "graded" ? `<span class="pill green">${esc(i.grade)}/10</span>` : '<span class="pill red">Qaytarilgan</span>', wrap: true })).join("");
+    const list = r.items.map((i) => cell({ href: "#/review/" + i.id, ...stIcon(i), title: esc(i.who), sub: esc(i.task) + (i.comment ? " · 💬 " + esc(i.comment) : ""), val: kind === "graded" ? `<span class="pill green">${esc(i.grade)}/10</span>` : '<span class="pill red">Qaytarilgan</span>', wrap: true })).join("");
     const nav = r.pages > 1 ? `<div class="seg" style="margin-top:14px">${page > 0 ? `<a href="#/review/${kind}/${page - 1}">‹ Oldingi</a>` : ""}<a>${page + 1}/${r.pages}</a>${page < r.pages - 1 ? `<a href="#/review/${kind}/${page + 1}">Keyingi ›</a>` : ""}</div>` : "";
     return tabs + section(`Jami: ${r.total}`, list) + (list ? nav : empty(kind === "graded" ? "✅" : "🔁", "Hozircha yo'q"));
   }
@@ -328,29 +337,29 @@ async function statsPage(tab = "home") {
       sub: `<div class="bar" style="margin:6px 0 4px"><i style="width:0" data-w="${pct(t.submitted, s.students)}"></i></div>${t.submitted}/${s.students} (${pct(t.submitted, s.students)}%)${t.avg != null ? " · ⭐ " + fmt(t.avg) : ""}${t.pending ? " · ⏳ " + t.pending : ""}${t.redo ? " · 🔁 " + t.redo : ""}` })).join("")) || empty("📚", "Vazifa yo'q"));
   }
   if (tab === "top") {
-    return tabs + (section("Yig'ilgan ball bo'yicha", s.top.slice(0, 30).map((x) => `<div class="cell"><span class="place ${x.place > 3 ? "num" : ""}">${x.place <= 3 ? MEDAL[x.place - 1] : x.place}</span><span class="body"><div class="title">${esc(x.name)}</div><div class="sub">O'rtacha ${fmt(x.avg)} · ${x.graded} ta ish</div></span><span class="val" style="color:var(--text);font-weight:600">${fmt(x.points)}</span></div>`).join("")) || empty("🏆", "Hali baholangan ish yo'q"));
+    return tabs + (section("Yig'ilgan ball bo'yicha", s.top.slice(0, 30).map((x) => `<div class="cell"><span class="place ${x.place > 3 ? "num" : ""}">${x.place <= 3 ? MEDAL[x.place - 1] : x.place}</span>${ava(x.name)}<span class="body"><div class="title">${esc(x.name)}</div><div class="sub">O'rtacha ${fmt(x.avg)} · ${x.graded} ta ish</div></span><span class="val" style="color:var(--text);font-weight:600">${fmt(x.points)}</span></div>`).join("")) || empty("🏆", "Hali baholangan ish yo'q"));
   }
   if (tab === "missing") {
     const act = s.tasks.filter((t) => t.active);
-    return tabs + (act.map((t) => section(t.title, t.missing.length ? t.missing.slice(0, 40).map((m) => cell({ title: esc(m), chev: false })).join("") : cell({ title: "Hamma topshirgan ✅", chev: false }))).join("") || empty("⚠️", "Faol vazifa yo'q"));
+    return tabs + (act.map((t) => section(t.title, t.missing.length ? t.missing.slice(0, 40).map((m) => cell({ icon: "flag", color: "var(--red)", title: esc(m), chev: false })).join("") : cell({ title: "Hamma topshirgan ✅", chev: false }))).join("") || empty("⚠️", "Faol vazifa yo'q"));
   }
   return tabs + `<div class="stats" style="margin-top:12px"><div><b>${s.students}</b><span>O'quvchi</span></div><div><b>${s.tasks_active}</b><span>Faol vazifa</span></div><div><b>${fmt(s.avg)}</b><span>O'rtacha baho</span></div></div>` +
     section("Faol vazifalar topshirilishi", `<div class="pad">${bar(s.done, s.possible)}<div style="display:flex;justify-content:space-between;margin-top:8px"><b>${pct(s.done, s.possible)}%</b><span class="hint">${s.done}/${s.possible}</span></div></div>`) +
-    section("Topshirilgan ishlar", cell({ icon: "check", color: "var(--green)", title: "Tekshirilgan", val: s.graded, chev: false, href: "#/review/graded" }) +
-      cell({ icon: "tasks", color: "var(--orange)", title: "Tekshirilmagan", val: s.pending, chev: false, href: "#/review" }) +
-      cell({ icon: "box", color: "var(--red)", title: "Qayta topshirish", val: s.redo, chev: false, href: "#/review/redo" }));
+    section("📊 Topshirilgan ishlar", cell({ icon: "check", color: "var(--green)", title: "Tekshirilgan", val: s.graded, chev: false, href: "#/review/graded" }) +
+      cell({ icon: "hourglass", color: "var(--orange)", title: "Tekshirilmagan", val: s.pending, chev: false, href: "#/review" }) +
+      cell({ icon: "redo", color: "var(--red)", title: "Qayta topshirish", val: s.redo, chev: false, href: "#/review/redo" }));
 }
 
 async function morePage() {
   return section("", cell({ href: "#/students", icon: "people", color: "var(--blue)", title: "O'quvchilar" }) +
-    cell({ action: "backup", icon: "box", color: "var(--green)", title: "Zahira nusxa", sub: "Kanalga va sizga CSV yuboriladi", chev: false }) +
-    cell({ href: "#/settings", icon: "gear", color: "var(--hint)", title: "Sozlamalar", sub: "Baza kanali va o'quvchilar guruhi" }));
+    cell({ action: "backup", icon: "box", color: "var(--teal)", title: "Zahira nusxa", sub: "Kanalga va sizga CSV yuboriladi", chev: false }) +
+    cell({ href: "#/settings", icon: "gear", color: "var(--purple)", title: "Sozlamalar", sub: "Baza kanali va o'quvchilar guruhi" }));
 }
 
 async function studentsPage() {
   const s = await api("/students");
   if (!s.group) return empty("👥", "Guruh ulanmagan", "Sozlamalardan o'quvchilar guruhini ulang");
-  const list = s.items.map((i) => cell({ title: esc(i.name), sub: (i.username ? "@" + esc(i.username) : "") + (i.started ? "" : (i.username ? " · " : "") + "⚠️ botni ishga tushirmagan"), chev: false })).join("");
+  const list = s.items.map((i) => cell({ lead: ava(i.name), title: esc(i.name), sub: (i.username ? "@" + esc(i.username) : "") + (i.started ? "" : (i.username ? " · " : "") + "⚠️ botni ishga tushirmagan"), chev: false })).join("");
   return section(`Ro'yxatda: ${s.items.length}${s.total != null ? ` (guruhda jami ${s.total})` : ""}`, list, "Telegram botga guruh a'zolari ro'yxatini bermaydi: o'quvchi guruhga kirganda, yozganda yoki botni ishga tushirganda ro'yxatga qo'shiladi.") || empty("👥", "Hali o'quvchi yo'q");
 }
 
