@@ -78,11 +78,41 @@ async def weekly_digest(bot: Bot, now=None) -> int:
     return sent
 
 
+async def pay_reminders(bot: Bot, now=None) -> int:
+    """Har oy belgilangan kuni (10:00 dan keyin, O'zbekiston vaqti) qarzdor o'quvchilarga bir marta eslatma.
+    O'qituvchilarga qisqa xulosa yuboriladi. Qaytaradi: o'quvchilarga yuborilgan xabarlar soni."""
+    import pay
+
+    day = (await asyncio.to_thread(pay.get_settings))["remind_day"]
+    if not day:
+        return 0
+    n = (now or dl.now_utc()).astimezone(dl.UZ)
+    month = pay.month_now(now)
+    if n.day < day or n.hour < 10 or await asyncio.to_thread(db.get_meta, "pay_remind_month") == month:
+        return 0
+    await asyncio.to_thread(db.set_meta, "pay_remind_month", month)  # avval belgilaymiz: takror yuborilmasin
+    rep = await asyncio.to_thread(pay.report, month)
+    sent = 0
+    for x in rep["items"]:
+        if x["status"] in ("debt", "part") and x["started"]:
+            try:
+                await bot.send_message(x["id"], pay.reminder_text(x, month))
+                sent += 1
+            except Exception:
+                pass
+            await asyncio.sleep(0.04)
+    debtors = rep["counts"]["debt"] + rep["counts"]["part"]
+    if debtors:
+        await cfg.notify_admins(bot, f"💰 To'lov eslatmasi yuborildi: {sent} ta o'quvchiga.\n\n" + pay.summary_text(month))
+    return sent
+
+
 async def reminder_loop(bot: Bot) -> None:
     while True:
         await asyncio.sleep(CHECK)
         try:
             await run_once(bot)
             await weekly_digest(bot)
+            await pay_reminders(bot)
         except Exception:
             logging.exception("Eslatmalarni yuborishda xato")

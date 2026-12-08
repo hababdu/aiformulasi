@@ -27,6 +27,8 @@ BTN_CHECKED = "✅ Tekshirilganlar"
 BTN_ANNOUNCE = "📣 E'lon"
 BTN_JOURNAL = "📒 Jurnal"
 BTN_INBOX = "📬 Murojaatlar"
+BTN_PAY = "💰 To'lovlar"
+BTN_MYPAY = "💰 To'lovim"
 
 MENU_BUTTONS = (
     BTN_TASKS,
@@ -45,6 +47,8 @@ MENU_BUTTONS = (
     BTN_JOURNAL,
     BTN_FEEDBACK,
     BTN_INBOX,
+    BTN_PAY,
+    BTN_MYPAY,
 )
 
 # Holat (FSM) ichidagi matn handlerlari uchun filtrlar. Har doim `F.text` dan keyin qo'yiladi.
@@ -75,7 +79,7 @@ def student_menu() -> ReplyKeyboardMarkup:
         keyboard=_app_row() + [
             [KeyboardButton(text=BTN_TASKS), KeyboardButton(text=BTN_RESULTS)],
             [KeyboardButton(text=BTN_PROFILE), KeyboardButton(text=BTN_RANKING)],
-            [KeyboardButton(text=BTN_FEEDBACK)],
+            [KeyboardButton(text=BTN_MYPAY), KeyboardButton(text=BTN_FEEDBACK)],
         ],
         resize_keyboard=True,
     )
@@ -89,6 +93,7 @@ def admin_menu() -> ReplyKeyboardMarkup:
             [KeyboardButton(text=BTN_STATS), KeyboardButton(text=BTN_STUDENTS)],
             [KeyboardButton(text=BTN_ANNOUNCE), KeyboardButton(text=BTN_JOURNAL)],
             [KeyboardButton(text=BTN_INBOX), KeyboardButton(text=BTN_FEEDBACK)],
+            [KeyboardButton(text=BTN_PAY)],
             [KeyboardButton(text=BTN_BACKUP), KeyboardButton(text=BTN_SETTINGS)],
         ],
         resize_keyboard=True,

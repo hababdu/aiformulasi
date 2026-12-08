@@ -32,6 +32,7 @@ const I = { // 24x24 chiziqli ikonkalar
   mega: '<path d="M3 10v4h4l7 4V6L7 10z"/><path d="M17.5 8.5a5 5 0 0 1 0 7"/>', sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>', inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
   cls: '<path d="M12 3 2 8l10 5 10-5z"/><path d="M6 10.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-5.5"/>',
+  coin: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.5-.9-1.5-1.4-2.8-1.4-1.6 0-2.7.8-2.7 2 0 3 5.6 1.4 5.6 4.3 0 1.2-1.1 2.1-2.9 2.1-1.4 0-2.5-.6-3-1.6M12 6.5v1.3M12 16.4v1.3"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
@@ -389,6 +390,7 @@ async function morePage() {
     cell({ href: "#/inbox", icon: "inbox", color: "var(--orange)", title: "Murojaatlar", sub: "O'quvchilarning muammo va takliflari", val: fbNew ? `<span class="pill red">${fbNew}</span>` : "" }) +
     cell({ href: "#/feedback", icon: "chat", color: "var(--blue)", title: "Muammo yoki taklif yuborish", sub: "Bot yaratuvchisiga" }) +
     cell({ href: "#/announce", icon: "mega", color: "var(--pink, #ff2d55)", title: "E'lon yuborish", sub: "Hamma o'quvchilarga xabar" }) +
+    cell({ href: "#/pay", icon: "coin", color: "var(--green)", title: "To'lovlar", sub: "Oylik hisob, qarzdorlar, eslatma" }) +
     cell({ action: "journal", icon: "sheet", color: "var(--green)", title: "Excel jurnal", sub: "Fayl Telegram'ga yuboriladi", chev: false }) +
     cell({ action: "backup", icon: "box", color: "var(--teal)", title: "Zahira nusxa", sub: "Kanalga va sizga CSV yuboriladi", chev: false }) +
     cell({ href: "#/settings", icon: "gear", color: "var(--purple)", title: "Sozlamalar", sub: "Baza kanali va o'quvchilar guruhi" }));
@@ -421,15 +423,15 @@ async function classesPage() {
 
 async function classForm(id) {
   const isNew = id === "new";
-  const k = isNew ? { name: "", students: 0, tasks: 0 } : (await api("/classes")).items.find((x) => String(x.id) === String(id));
+  const k = isNew ? { name: "", students: 0, tasks: 0, fee: 0 } : (await api("/classes")).items.find((x) => String(x.id) === String(id));
   if (!k) return empty("🤷", "Sinf topilmadi");
-  const html = `<div class="section"><input id="cn" class="field" maxlength="40" placeholder="Sinf nomi, masalan: 9-A" value="${esc(k.name)}"></div>` +
+  const html = `<div class="section"><input id="cn" class="field" maxlength="40" placeholder="Sinf nomi, masalan: 9-A" value="${esc(k.name)}"><input id="cfee" class="field" inputmode="numeric" placeholder="Oylik to'lov, so'm (bo'sh = umumiy narx)" value="${k.fee || ""}"></div>` +
     (isNew ? "" : `<div class="section-note">${k.students} o'quvchi · ${k.tasks} vazifa</div><div class="section" style="margin-top:16px">${cell({ action: "delcls", id: k.id, icon: "trash", color: "var(--red)", title: "Sinfni o'chirish", cls: "danger", chev: false })}</div>`);
   return { html, after: () => setMain(isNew ? "Yaratish" : "Saqlash", async () => {
     const name = document.getElementById("cn").value.trim();
     if (!name) { notify("error"); return alertBox("Sinf nomini kiriting"); }
     progress(true);
-    try { await api(isNew ? "/classes" : "/classes/" + id, { method: "POST", body: { name } }); notify("success"); toast("✅ Saqlandi"); location.replace("#/classes"); }
+    try { await api(isNew ? "/classes" : "/classes/" + id, { method: "POST", body: { name, fee: document.getElementById("cfee").value } }); notify("success"); toast("✅ Saqlandi"); location.replace("#/classes"); }
     catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
   }) };
 }
@@ -506,6 +508,84 @@ async function inboxItem(id) {
   } };
 }
 
+/* ---------- To'lovlar ---------- */
+const som = (n) => Number(n || 0).toLocaleString("ru-RU").replace(/\s/g, "\u00a0") + "\u00a0so'm";
+const short = (n) => { n = Number(n || 0); return n >= 1e6 ? (Math.round(n / 1e5) / 10) + " mln" : n >= 1e3 ? Math.round(n / 1e3) + " ming" : String(n); };
+const PAYST = { paid: ["✅ To'ladi", "green"], part: ["🟠 Qisman", "orange"], debt: ["🔴 Qarz", "red"], none: ["⚪ Narx yo'q", "blue"] };
+const payPill = (x) => `<span class="pill ${PAYST[x.status][1]}">${PAYST[x.status][0]}${x.left && x.status !== "paid" ? " · " + short(x.left) : ""}</span>`;
+const monthNav = (r, hrefOf) => `<div class="monthnav"><a href="${hrefOf(r.prev)}" aria-label="Oldingi oy">‹</a><b>${esc(r.title)}</b><a href="${hrefOf(r.next)}" aria-label="Keyingi oy">›</a></div>`;
+
+async function payPage(month = "", filt = "") {
+  const r = await api("/pay" + (month ? "?month=" + month : ""));
+  const m = r.month, f = ["debt", "paid"].includes(filt) ? filt : "";
+  const items = r.items.filter((x) => (f === "debt" ? ["debt", "part"].includes(x.status) : f === "paid" ? x.status === "paid" : true));
+  const list = items.map((x) => cell({ href: `#/payu/${x.id}/${m}`, lead: ava(x.name), title: esc(x.name), wrap: true, sub: (x.class_name ? esc(x.class_name) + " · " : "") + (x.status === "none" ? "Narx belgilanmagan" : som(x.due) + (x.discount ? ` (−${x.discount}%)` : "")), val: payPill(x) })).join("");
+  const tiles = `<div class="stats"><div class="t3"><i>🧾</i><b>${short(r.expected)}</b><span>Kutilgan</span></div>
+    <div class="t1"><i>💵</i><b>${short(r.collected)}</b><span>Yig'ilgan</span></div>
+    <div class="t2"><i>⏳</i><b style="color:var(--red)">${short(r.debt)}</b><span>Qarz</span></div></div>`;
+  const nothing = !r.items.length ? empty("👥", "Hali o'quvchi yo'q") : !r.settings.default_fee && !r.items.some((x) => x.base) ? empty("💰", "Narx belgilanmagan", "Avval «Sozlamalar»da umumiy oylik narxni yozing") : "";
+  return monthNav(r, (mm) => `#/pay/${mm}${f ? "/" + f : ""}`) + tiles +
+    `<div class="section" style="padding:12px 16px">${bar(r.collected, r.expected)}<div class="hint" style="margin-top:6px;font-size:13px">${pct(r.collected, r.expected)}% yig'ildi · ✅ ${r.counts.paid} · 🟠 ${r.counts.part} · 🔴 ${r.counts.debt}</div></div>` +
+    seg([["", "Hammasi", `#/pay/${m}`], ["debt", "Qarzdor", `#/pay/${m}/debt`], ["paid", "To'lagan", `#/pay/${m}/paid`]], f, "pay") +
+    (list ? section("", list) : nothing || empty("🎉", f === "debt" ? "Qarzdor yo'q" : "Bu yerda hech kim yo'q")) +
+    section("", cell({ href: "#/paycfg", icon: "gear", color: "var(--purple)", title: "Narx va eslatma sozlamalari", sub: r.settings.default_fee ? "Umumiy narx: " + som(r.settings.default_fee) : "Umumiy oylik narxni belgilang" }) +
+      cell({ action: "payxl", id: m, icon: "sheet", color: "var(--green)", title: "Excel hisobot", sub: "Fayl Telegram'ga yuboriladi", chev: false }));
+}
+
+async function payUser(uid, month) {
+  const x = await api(`/pay/${uid}` + (/^\d{4}-\d{2}$/.test(month || "") ? "?month=" + month : ""));
+  const m = x.month;
+  const payRows = x.payments.map((p) => cell({ action: "delpay", id: p.id, icon: "coin", color: "var(--green)", title: som(p.amount), sub: dt(p.created_at) + (p.note ? " · " + esc(p.note) : "") + " · o'chirish uchun bosing", wrap: true, chev: false })).join("");
+  const hist = x.history.filter((h) => h.status && h.status !== "none").map((h) => cell({ href: `#/payu/${uid}/${h.month}`, title: esc(h.title), sub: `${short(h.paid)} / ${short(h.due)}`, val: payPill(h) })).join("");
+  const eff = x.own_fee != null ? "shaxsiy narx" : x.class_fee ? "sinf narxi" : "umumiy narx";
+  const html = `<div class="hero"><div class="avatar" style="background:linear-gradient(135deg,${hue(x.name)},var(--button))">${esc(initials(x.name))}</div><div class="name">${esc(x.name)}</div>
+      <div class="hint">${x.class_name ? "🎓 " + esc(x.class_name) : ""}</div></div>` + monthNav(x, (mm) => `#/payu/${uid}/${mm}`) +
+    section("Hisob", cell({ icon: "tasks", color: "var(--blue)", title: "To'lash kerak", sub: x.base ? `${som(x.base)} (${eff})${x.discount ? ` − ${x.discount}%` : ""}` : "Narx belgilanmagan", val: `<b>${som(x.due)}</b>`, chev: false, wrap: true }) +
+      cell({ icon: "check", color: "var(--green)", title: "To'langan", val: `<b>${som(x.paid)}</b>`, chev: false }) +
+      cell({ icon: "flag", color: x.left ? "var(--red)" : "var(--green)", title: "Qoldi", val: `<b style="color:${x.left ? "var(--red)" : "var(--green)"}">${som(x.left)}</b>`, chev: false })) +
+    section("To'lovlar · " + x.title, payRows, payRows ? "Xato kiritilgan to'lovni bosib o'chirishingiz mumkin." : "") +
+    section("Yangi to'lov", `<input id="pamt" class="field" inputmode="numeric" placeholder="Summa, so'm" value="${x.left || ""}"><input id="pnote" class="field" maxlength="200" placeholder="Izoh (ixtiyoriy): naqd, Click…">
+      <label style="display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:.5px solid var(--sep)"><input type="checkbox" id="pnotify" checked> O'quvchiga xabar yuborish</label>`,
+      "Qisman to'lov ham bo'ladi: summa yozilib, qolgani qarz bo'lib turadi.") +
+    section("Narx va chegirma", `<input id="pfee" class="field" inputmode="numeric" placeholder="Shaxsiy narx (bo'sh = ${som(x.class_fee || x.default_fee)})" value="${x.own_fee != null ? x.own_fee : ""}"><input id="pdisc" class="field" inputmode="numeric" placeholder="Chegirma, %" value="${x.discount || ""}">` +
+      cell({ action: "savefee", id: uid, title: "Narx va chegirmani saqlash", cls: "link center", chev: false })) +
+    (x.left > 0 ? section("", cell({ action: "payremind", id: uid, data: m, icon: "bell", color: "var(--orange)", title: "Qarz haqida eslatish", sub: "O'quvchiga xabar yuboriladi", chev: false })) : "") +
+    section("Oxirgi oylar", hist);
+  return { html, after: () => setMain("💰 To'lovni qo'shish", async () => {
+    const amount = document.getElementById("pamt").value.trim();
+    if (!/^\d[\d\s]*$/.test(amount) || !Number(amount.replace(/\s/g, ""))) { notify("error"); return alertBox("Summani raqam bilan kiriting"); }
+    progress(true);
+    try { await api(`/pay/${uid}/add`, { method: "POST", body: { month: m, amount, note: document.getElementById("pnote").value, notify: document.getElementById("pnotify").checked } }); notify("success"); toast("✅ To'lov qo'shildi"); route(); }
+    catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
+  }) };
+}
+
+async function payCfgPage() {
+  const r = await api("/pay");
+  const html = section("Umumiy oylik narx", `<input id="cfee" class="field" inputmode="numeric" placeholder="So'm, masalan 300000" value="${r.settings.default_fee || ""}">`,
+      "Sinf yoki o'quvchi uchun alohida narx bo'lmasa, shu narx olinadi.") +
+    section("Eslatma kuni", `<input id="cday" class="field" inputmode="numeric" placeholder="Oyning nechanchi kuni (1–28), 0 = o'chiq" value="${r.settings.remind_day || ""}">`,
+      "Shu kuni soat 10:00 dan keyin qarzdor o'quvchilarga bot bir marta eslatma yuboradi. O'qituvchilarga xulosa boradi.") +
+    section("", cell({ href: "#/classes", icon: "cls", color: "var(--purple)", title: "Sinf narxlari", sub: "Har sinf uchun alohida narx sinf sozlamasida" }));
+  return { html, after: () => setMain("Saqlash", async () => {
+    progress(true);
+    try { await api("/pay/settings", { method: "POST", body: { default_fee: document.getElementById("cfee").value, remind_day: document.getElementById("cday").value } }); notify("success"); toast("✅ Saqlandi"); location.replace("#/pay"); }
+    catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
+  }) };
+}
+
+async function myPayPage() {
+  const r = await api("/mypay");
+  const n = r.now, [label, color] = PAYST[n.status];
+  const head = n.status === "none" ? empty("💰", "Narx belgilanmagan", "O'qituvchingiz belgilagach shu yerda ko'rinadi") :
+    `<div class="hero"><div class="points">${som(n.left)} <small>qoldi</small></div><div class="hint">${esc(r.title)}</div><div style="margin-top:8px"><span class="pill ${color}">${label}</span></div></div>` +
+    section("Bu oy", cell({ icon: "tasks", color: "var(--blue)", title: "To'lash kerak", sub: n.discount ? `Chegirma ${n.discount}%` : "", val: `<b>${som(n.due)}</b>`, chev: false }) +
+      cell({ icon: "check", color: "var(--green)", title: "To'langan", val: `<b>${som(n.paid)}</b>`, chev: false }));
+  const pays = r.payments.map((p) => cell({ icon: "coin", color: "var(--green)", title: som(p.amount), sub: dt(p.created_at) + (p.note ? " · " + esc(p.note) : ""), chev: false, wrap: true })).join("");
+  const hist = r.history.map((h) => cell({ title: esc(h.title), sub: `${short(h.paid)} / ${short(h.due)}`, val: payPill(h), chev: false })).join("");
+  return head + section("To'lovlarim · " + r.title, pays) + section("Oxirgi oylar", hist);
+}
+
 async function teachersBlock() {
   const t = await api("/teachers");
   return section("👨‍🏫 Qo'shimcha o'qituvchilar", t.items.map((x) => cell({ action: "rmteacher", id: x.id, icon: "people", color: "var(--teal)", title: esc(x.name || String(x.id)), sub: "Olib tashlash uchun bosing · " + x.id, chev: false })).join("") +
@@ -536,12 +616,16 @@ function metaOf(h) {
   const roots = ME && ME.admin ? ROOTS.admin : ROOTS.user;
   const isId = /^\d+$/.test(b);
   if (a === "submit") return { h, level: 2, tab: -1, seg: 0, key: "submit" };
-  if (["task", "new", "edit", "announce", "feedback", "inbox", "students", "student", "classes", "class", "settings"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
+  if (["task", "new", "edit", "announce", "feedback", "inbox", "students", "student", "classes", "class", "settings", "pay", "payu", "paycfg", "mypay"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
   return { h, level: 0, tab: roots[a] ?? 0, seg: (SEGS[a] || {})[b] || 0, key: a };
 }
 /* Mantiqiy "orqaga" manzili: ilovadan chiqib ketmaydi */
 function parentOf(h) {
-  const [, a = "", b = ""] = h.split("/");
+  const [, a = "", b = "", c = ""] = h.split("/");
+  if (a === "payu") return "#/pay/" + c;
+  if (a === "paycfg") return "#/pay";
+  if (a === "pay") return "#/more";
+  if (a === "mypay") return "#/profile";
   if (a === "submit" || a === "edit") return "#/task/" + b;
   if (a === "review" && /^\d+$/.test(b)) return "#/review";
   if (a === "inbox" && /^\d+$/.test(b)) return "#/inbox";
@@ -630,7 +714,7 @@ async function route(forced) {
     if (!ME) { ME = await api("/me"); }
     const adm = ME.admin;
     if (!a) { tab = "tasks"; out = adm ? await adminTasks() : await studentTasks(); }
-    else if (a === "profile" && !adm) { tab = "profile"; out = (await profilePage()) + section("", cell({ href: "#/feedback", icon: "chat", color: "var(--blue)", title: "Muammo yoki taklif yuborish", sub: "Bot haqida fikringizni yozing" })); }
+    else if (a === "profile" && !adm) { tab = "profile"; out = (await profilePage()) + section("", cell({ href: "#/feedback", icon: "chat", color: "var(--blue)", title: "Muammo yoki taklif yuborish", sub: "Bot haqida fikringizni yozing" }) + cell({ href: "#/mypay", icon: "coin", color: "var(--green)", title: "To'lovlarim", sub: "Oylik to'lov holati" })); }
     else if (a === "ranking") { tab = "ranking"; out = await rankingPage(b || ""); }
     else if (a === "task") { out = await taskPage(b); }
     else if (a === "submit" && !adm) { out = await submitPage(b); }
@@ -646,6 +730,10 @@ async function route(forced) {
     else if (a === "stats" && adm) { tab = "stats"; out = await statsPage(b || "home"); }
     else if (a === "more" && adm) { tab = "more"; out = await morePage(); }
     else if (a === "students" && adm) { out = await studentsPage(); }
+    else if (a === "pay" && adm) { out = await payPage(/^\d{4}-\d{2}$/.test(b || "") ? b : "", c || ""); }
+    else if (a === "payu" && adm) { out = await payUser(b, c); }
+    else if (a === "paycfg" && adm) { out = await payCfgPage(); }
+    else if (a === "mypay" && !adm) { out = await myPayPage(); }
     else if (a === "settings" && adm) { out = await settingsPage(); }
     else { location.replace("#/"); return; }
   } catch (e) {
@@ -703,6 +791,10 @@ document.addEventListener("click", async (e) => {
     else if (act === "rmteacher") { if (await confirmBox("O'qituvchi huquqi olib tashlansinmi?")) { await api(`/teachers/${el.dataset.id}/delete`, { method: "POST" }); notify("success"); route(); } }
     else if (act === "fbdone") { await api(`/inbox/${el.dataset.id}/reply`, { method: "POST", body: { text: "" } }); notify("success"); toast("✅ Belgilandi"); location.replace("#/inbox"); }
     else if (act === "journal") { toast("Tayyorlanmoqda…"); await api("/journal", { method: "POST" }); notify("success"); toast("📒 Jurnal Telegram chatiga yuborildi"); }
+    else if (act === "delpay") { if (await confirmBox("To'lov o'chirilsinmi?")) { await api(`/payments/${el.dataset.id}/delete`, { method: "POST" }); notify("success"); toast("🗑 O'chirildi"); route(); } }
+    else if (act === "savefee") { await api(`/pay/${el.dataset.id}/fee`, { method: "POST", body: { fee: document.getElementById("pfee").value, discount: document.getElementById("pdisc").value } }); notify("success"); toast("✅ Saqlandi"); route(); }
+    else if (act === "payremind") { await api(`/pay/${el.dataset.id}/remind?month=${el.dataset.cls}`, { method: "POST" }); notify("success"); toast("🔔 Eslatma yuborildi"); }
+    else if (act === "payxl") { toast("Tayyorlanmoqda…"); await api(`/pay/excel?month=${el.dataset.id}`, { method: "POST" }); notify("success"); toast("📒 Excel Telegram chatiga yuborildi"); }
     else if (act === "dl") { toast("Yuklanmoqda…"); const url = await fileUrl(el.dataset.id); const a = document.createElement("a"); a.href = url; a.download = "fayl"; document.body.appendChild(a); a.click(); a.remove(); }
     else if (act === "backup") { if (await confirmBox("Zahira nusxa kanalga va sizga yuborilsinmi?")) { toast("Yuborilmoqda…"); const r = await api("/backup", { method: "POST" }); notify("success"); toast(r.channel ? "✅ Kanalga va sizga yuborildi" : "Sizga yuborildi (kanal ulanmagan)"); } }
     else if (act === "setch" || act === "setgr") {

@@ -20,6 +20,8 @@ import badges
 import config as cfg
 import db
 import deadline as dl
+import pay
+import pay_xlsx
 import persist
 import service
 import stats
@@ -561,6 +563,9 @@ async def api_class_save(request):
     name = (d.get("name") or "").strip()
     if not name or len(name) > 40:
         return _err(400, "Sinf nomini kiriting (40 belgigacha)")
+    fee = _int(d.get("fee") or 0) if "fee" in d else None
+    if "fee" in d and fee is None:
+        return _err(400, "Oylik narxni to'g'ri kiriting")
     cid = request.match_info.get("id")
     if cid:
         r = await asyncio.to_thread(db.rename_class, int(cid), name)
@@ -568,9 +573,15 @@ async def api_class_save(request):
             return _err(404, "Sinf topilmadi")
         if r == "exists":
             return _err(409, "Bunday nomli sinf bor")
+        if fee is not None:
+            await asyncio.to_thread(pay.set_class_fee, int(cid), fee)
         return web.json_response({"ok": True})
     new = await asyncio.to_thread(db.add_class, name)
-    return web.json_response({"ok": True, "id": new}) if new else _err(409, "Bunday nomli sinf bor")
+    if not new:
+        return _err(409, "Bunday nomli sinf bor")
+    if fee:
+        await asyncio.to_thread(pay.set_class_fee, new, fee)
+    return web.json_response({"ok": True, "id": new})
 
 
 @admin_only
@@ -709,6 +720,128 @@ async def api_journal(request):
     return web.json_response({"ok": True})
 
 
+# ---------- To'lovlar ----------
+def _int(v, lo=0, hi=pay.MAX_AMOUNT):
+    """Butun son (matn ham bo'ladi, bo'shliqlar olib tashlanadi). Noto'g'ri bo'lsa None."""
+    try:
+        n = int(str(v).replace(" ", "").replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+    return n if lo <= n <= hi else None
+
+
+def _month(request) -> str:
+    m = request.query.get("month") or ""
+    return m if pay.valid_month(m) else pay.month_now()
+
+
+@admin_only
+async def api_pay(request):
+    month = _month(request)
+    rep = await asyncio.to_thread(pay.report, month)
+    rep["prev"], rep["next"], rep["current"] = pay.shift(month, -1), pay.shift(month, 1), pay.month_now()
+    rep["settings"] = await asyncio.to_thread(pay.get_settings)
+    return web.json_response(rep)
+
+
+@admin_only
+async def api_pay_user(request):
+    uid, month = int(request.match_info["id"]), _month(request)
+    x = await asyncio.to_thread(pay.one, uid, month)
+    if not x:
+        return _err(404, "O'quvchi topilmadi")
+    x["payments"] = await asyncio.to_thread(pay.payments_of, uid, month)
+    x["month"], x["title"] = month, pay.month_name(month)
+    x["history"] = await asyncio.to_thread(pay.history, uid)
+    k = await asyncio.to_thread(db.get_class, x["class_id"])
+    x["class_fee"] = k["fee"] if k else 0
+    x["default_fee"] = (await asyncio.to_thread(pay.get_settings))["default_fee"]
+    return web.json_response(x)
+
+
+@admin_only
+async def api_pay_add(request):
+    uid, d = int(request.match_info["id"]), await body(request)
+    month = d.get("month") if pay.valid_month(d.get("month")) else pay.month_now()
+    amount = _int(d.get("amount"), 1)
+    if amount is None:
+        return _err(400, "Summani to'g'ri kiriting")
+    if not await asyncio.to_thread(db.find_user, str(uid)):
+        return _err(404, "O'quvchi topilmadi")
+    note = (d.get("note") or "").strip()[:200]
+    pid = await asyncio.to_thread(pay.add_payment, uid, month, amount, note, request["uid"])
+    x = await asyncio.to_thread(pay.one, uid, month)
+    if d.get("notify") and x:  # o'quvchiga kvitansiya xabari
+        try:
+            await request.app["bot"].send_message(uid, f"✅ To'lovingiz qabul qilindi: {pay.som(amount)}\n\n" + pay.status_text(x, month))
+        except Exception:
+            pass
+    return web.json_response({"ok": True, "id": pid})
+
+
+@admin_only
+async def api_pay_delete(request):
+    ok = await asyncio.to_thread(pay.delete_payment, int(request.match_info["id"]))
+    return web.json_response({"ok": True}) if ok else _err(404, "To'lov topilmadi")
+
+
+@admin_only
+async def api_pay_fee(request):
+    uid, d = int(request.match_info["id"]), await body(request)
+    raw = d.get("fee")
+    fee = None if raw in (None, "") else _int(raw)
+    discount = _int(d.get("discount") or 0, 0, 100)
+    if (raw not in (None, "") and fee is None) or discount is None:
+        return _err(400, "Narx yoki chegirma noto'g'ri (chegirma 0–100%)")
+    if not await asyncio.to_thread(pay.set_user_fee, uid, fee, discount):
+        return _err(404, "O'quvchi topilmadi")
+    return web.json_response({"ok": True})
+
+
+@admin_only
+async def api_pay_settings(request):
+    d = await body(request)
+    fee, day = _int(d.get("default_fee") or 0), _int(d.get("remind_day") or 0, 0, 28)
+    if fee is None or day is None:
+        return _err(400, "Narx yoki eslatma kuni noto'g'ri (kun 0–28, 0 = o'chiq)")
+    await asyncio.to_thread(pay.save_settings, fee, day)
+    return web.json_response({"ok": True})
+
+
+@admin_only
+async def api_pay_remind(request):
+    uid, month = int(request.match_info["id"]), _month(request)
+    x = await asyncio.to_thread(pay.one, uid, month)
+    if not x or x["left"] <= 0:
+        return _err(400, "Bu o'quvchida qarz yo'q")
+    try:
+        await request.app["bot"].send_message(uid, pay.reminder_text(x, month))
+    except Exception:
+        return _err(409, "Xabar yuborib bo'lmadi: o'quvchi botni ishga tushirmagan")
+    return web.json_response({"ok": True})
+
+
+@admin_only
+async def api_pay_excel(request):
+    month = _month(request)
+    data = await asyncio.to_thread(pay_xlsx.build, month)
+    await request.app["bot"].send_document(
+        request["uid"], BufferedInputFile(data, filename=f"tolovlar_{month}.xlsx"), caption=f"💰 To'lovlar — {pay.month_name(month)}")
+    return web.json_response({"ok": True})
+
+
+async def api_mypay(request):
+    """O'quvchi o'z to'lov holatini ko'radi (faqat o'ziniki)."""
+    uid, month = request["uid"], pay.month_now()
+    x = await asyncio.to_thread(pay.one, uid, month)
+    if not x:
+        return _err(404, "Topilmadi")
+    hist = await asyncio.to_thread(pay.history, uid)
+    return web.json_response({"month": month, "title": pay.month_name(month), "now": {k: x[k] for k in ("due", "paid", "left", "status", "discount")},
+                              "history": [h for h in hist if h.get("status") not in (None, "none")],
+                              "payments": await asyncio.to_thread(pay.payments_of, uid, month)})
+
+
 @admin_only
 async def api_backup(request):
     bot: Bot = request.app["bot"]
@@ -800,6 +933,15 @@ def setup(app: web.Application, bot: Bot) -> None:
     r.add_post("/api/tasks/{id:\\d+}/files/{fid:\\d+}/delete", api_task_file_delete)
     r.add_get("/api/announcements", api_announcements)
     r.add_post("/api/journal", api_journal)
+    r.add_get("/api/pay", api_pay)
+    r.add_post("/api/pay/settings", api_pay_settings)
+    r.add_post("/api/pay/excel", api_pay_excel)
+    r.add_get("/api/pay/{id:\\d+}", api_pay_user)
+    r.add_post("/api/pay/{id:\\d+}/add", api_pay_add)
+    r.add_post("/api/pay/{id:\\d+}/fee", api_pay_fee)
+    r.add_post("/api/pay/{id:\\d+}/remind", api_pay_remind)
+    r.add_post("/api/payments/{id:\\d+}/delete", api_pay_delete)
+    r.add_get("/api/mypay", api_mypay)
     r.add_get("/api/submissions/{id:\\d+}", api_submission)
     r.add_get("/api/file/{id:\\d+}", api_file)
     r.add_post("/api/submit", api_submit)

@@ -23,6 +23,7 @@ from dotenv import load_dotenv
 import admin_setup
 import archive
 import feedback
+import pay_bot
 import config as cfg
 import db
 import keepalive
@@ -651,6 +652,7 @@ async def main():
     dp.include_router(admin_setup.router)
     dp.include_router(stats.router)
     dp.include_router(feedback.router)
+    dp.include_router(pay_bot.router)
     dp.include_router(router)
     background = [
         asyncio.create_task(keepalive.ping_loop()),

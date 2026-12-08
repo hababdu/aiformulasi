@@ -108,6 +108,16 @@ def init_db():
                 name TEXT
             );
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS payments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                month TEXT NOT NULL,              -- qaysi oy uchun: YYYY-MM
+                amount INTEGER NOT NULL,          -- so'm
+                note TEXT,
+                by_id INTEGER,                    -- kim kiritgan
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_pay_month ON payments(month, user_id);
             CREATE TABLE IF NOT EXISTS announcements (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 text TEXT NOT NULL,
@@ -128,6 +138,9 @@ def init_db():
             ("submissions", "late", "INTEGER NOT NULL DEFAULT 0"),
             ("users", "class_id", "INTEGER"),                          # o'quvchining sinfi (NULL = sinfsiz)
             ("tasks", "class_id", "INTEGER"),                          # vazifa kimga: NULL = hammaga
+            ("users", "fee", "INTEGER"),                               # shaxsiy oylik narx (NULL = sinf/umumiy narx)
+            ("users", "discount", "INTEGER NOT NULL DEFAULT 0"),       # chegirma, foizda
+            ("classes", "fee", "INTEGER NOT NULL DEFAULT 0"),          # sinf uchun oylik narx (0 = umumiy narx)
         ):
             try:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
@@ -293,7 +306,7 @@ def delete_class(class_id: int) -> str:
 def list_classes() -> list[dict]:
     with closing(_conn()) as c:
         return [dict(r) for r in c.execute(
-            """SELECT k.id, k.name, (SELECT COUNT(*) FROM users u WHERE u.class_id=k.id) AS students,
+            """SELECT k.id, k.name, k.fee, (SELECT COUNT(*) FROM users u WHERE u.class_id=k.id) AS students,
                       (SELECT COUNT(*) FROM tasks t WHERE t.class_id=k.id) AS tasks
                FROM classes k ORDER BY k.name"""
         )]
@@ -330,7 +343,8 @@ def all_students(exclude=()) -> list:
     """Barcha o'quvchilar (o'qituvchilardan tashqari), sinf nomi bilan."""
     with closing(_conn()) as c:
         rows = c.execute(
-            """SELECT u.id, u.full_name, u.username, u.started, u.in_group, u.class_id, k.name AS class_name
+            """SELECT u.id, u.full_name, u.username, u.started, u.in_group, u.class_id, k.name AS class_name,
+                      u.fee, u.discount, COALESCE(k.fee, 0) AS class_fee
                FROM users u LEFT JOIN classes k ON k.id = u.class_id ORDER BY u.full_name"""
         ).fetchall()
     return [r for r in rows if r["id"] not in exclude]

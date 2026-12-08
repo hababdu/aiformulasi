@@ -115,3 +115,21 @@ uchun o'quvchilar guruhga kirganda, yozganda yoki botga `/start` bosganda ro'yxa
 
 - O'quvchi ham, o'qituvchi ham botda «💬 Muammo / taklif» (yoki `/feedback`) orqali yoki Mini App'da (o'quvchi: Profil → «Muammo yoki taklif yuborish», o'qituvchi: Ko'proq) yozadi. Botda skrinshot ham yuborish mumkin. Soatiga 5 tagacha.
 - O'quvchilar murojaati hamma o'qituvchilarga, o'qituvchilarniki esa faqat egalarga boradi. «📬 Murojaatlar» (`/inbox`, Mini App → Ko'proq → Murojaatlar) orqali ko'rib, javob yoziladi: javob yozgan odamga botdan yetib boradi. «Hal qilindi» belgisi ham bor.
+
+## To'lovlar bo'limi
+
+Bot pul qabul qilmaydi: o'qituvchi to'lovni qo'lda kiritadi, bot hisob yuritadi.
+
+- **Hisob oy bo'yicha.** Oylik to'lov = narx × (100 − chegirma%) / 100. Narx tartibi: o'quvchining
+  shaxsiy narxi → sinf narxi → umumiy narx. Qisman to'lov mumkin, qolgani qarz bo'lib turadi.
+- **Mini App → Yana → To'lovlar:** oy tanlash, yig'ilgan/qarz xulosasi, filtr (hammasi / qarzdor / to'lagan),
+  o'quvchi sahifasida to'lov qo'shish, o'chirish, narx va chegirma, qarz haqida eslatish.
+  Sozlamalar: umumiy narx va eslatma kuni. Sinf narxi sinf sozlamasida.
+- **Excel hisobot** (`tolovlar_YYYY-MM.xlsx`: oylik jadval va to'lovlar tarixi) Telegram chatiga yuboriladi.
+- **Eslatma:** har oy belgilangan kuni soat 10:00 dan keyin qarzdor o'quvchilarga bir marta xabar,
+  o'qituvchilarga (egalarga) xulosa. Kun 0 bo'lsa o'chiq. Sozlama saqlanganda kun o'tib ketgan bo'lsa,
+  shu oy uchun darhol yuborilmaydi.
+- **Bot:** o'qituvchiga `💰 To'lovlar` (`/pay`) — oylik xulosa va Excel; o'quvchiga `💰 To'lovim` (`/mypay`)
+  va Mini App → Profil → To'lovlarim — faqat o'z holati.
+- Hisob birinchi narx yoki to'lov kiritilgan oydan boshlanadi (undan oldingi oylar qarz hisoblanmaydi).
+- To'lovlarni hamma o'qituvchilar boshqara oladi.
