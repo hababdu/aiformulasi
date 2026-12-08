@@ -78,6 +78,35 @@ def init_db():
                 comment TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS files (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner TEXT NOT NULL,            -- sub (topshiriq) | task (vazifa)
+                owner_id INTEGER NOT NULL,
+                file_id TEXT NOT NULL,
+                kind TEXT NOT NULL,             -- photo | document
+                name TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_files_owner ON files(owner, owner_id);
+            CREATE TABLE IF NOT EXISTS feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                role TEXT NOT NULL,                 -- student | teacher
+                kind TEXT NOT NULL,                 -- problem | idea
+                text TEXT NOT NULL,
+                file_id TEXT,
+                status TEXT NOT NULL DEFAULT 'new', -- new | seen | done
+                reply TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                replied_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS classes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE
+            );
+            CREATE TABLE IF NOT EXISTS teachers (
+                id INTEGER PRIMARY KEY,
+                name TEXT
+            );
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE IF NOT EXISTS announcements (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -97,6 +126,8 @@ def init_db():
             ("tasks", "remind1", "INTEGER NOT NULL DEFAULT 0"),      # 1 kun qolganda eslatma yuborilgan
             ("tasks", "remind2", "INTEGER NOT NULL DEFAULT 0"),      # 2 soat qolganda eslatma yuborilgan
             ("submissions", "late", "INTEGER NOT NULL DEFAULT 0"),
+            ("users", "class_id", "INTEGER"),                          # o'quvchining sinfi (NULL = sinfsiz)
+            ("tasks", "class_id", "INTEGER"),                          # vazifa kimga: NULL = hammaga
         ):
             try:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
@@ -150,13 +181,186 @@ def list_announcements(limit: int = 20) -> list:
         return c.execute("SELECT id, text, sent, created_at FROM announcements ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
 
 
-def broadcast_ids(group_only: bool) -> list[int]:
-    """Xabar yuboriladigan o'quvchilar: botga /start bosganlar (va guruh a'zolari)."""
-    sql = "SELECT id FROM users WHERE started=1"
+def broadcast_ids(group_only: bool, class_id: int | None = None) -> list[int]:
+    """Xabar yuboriladigan o'quvchilar: botga /start bosganlar (va guruh a'zolari).
+    class_id berilsa, faqat shu sinf o'quvchilari."""
+    sql, args = "SELECT id FROM users WHERE started=1", []
     if group_only:
         sql += " AND in_group=1"
+    if class_id:
+        sql += " AND class_id=?"
+        args.append(class_id)
     with closing(_conn()) as c:
-        return [r["id"] for r in c.execute(sql)]
+        return [r["id"] for r in c.execute(sql, args)]
+
+
+# ---------- muammo va takliflar ----------
+FB_SELECT = "SELECT f.*, u.full_name, u.username FROM feedback f LEFT JOIN users u ON u.id=f.user_id"
+
+
+def add_feedback(user_id: int, role: str, kind: str, text: str, file_id: str | None = None) -> int:
+    with closing(_conn()) as c:
+        cur = c.execute("INSERT INTO feedback (user_id, role, kind, text, file_id) VALUES (?, ?, ?, ?, ?)",
+                        (user_id, role, kind, text, file_id))
+        _commit(c)
+        return cur.lastrowid
+
+
+def recent_feedback_count(user_id: int, minutes: int = 60) -> int:
+    with closing(_conn()) as c:
+        return c.execute(
+            "SELECT COUNT(*) FROM feedback WHERE user_id=? AND created_at >= datetime('now', ?)",
+            (user_id, f"-{minutes} minutes"),
+        ).fetchone()[0]
+
+
+def get_feedback(fid: int):
+    with closing(_conn()) as c:
+        return c.execute(FB_SELECT + " WHERE f.id=?", (fid,)).fetchone()
+
+
+def user_feedback(user_id: int, limit: int = 30) -> list:
+    with closing(_conn()) as c:
+        return c.execute(FB_SELECT + " WHERE f.user_id=? ORDER BY f.id DESC LIMIT ?", (user_id, limit)).fetchall()
+
+
+def inbox(owner: bool, status: str | None = None, limit: int = 50) -> list:
+    """Murojaatlar qutisi. Egasi hammasini ko'radi, oddiy o'qituvchi faqat o'quvchilarnikini."""
+    sql, args = FB_SELECT + " WHERE 1=1", []
+    if not owner:
+        sql += " AND f.role='student'"
+    if status == "open":
+        sql += " AND f.status IN ('new','seen')"
+    elif status:
+        sql += " AND f.status=?"
+        args.append(status)
+    sql += " ORDER BY f.id DESC LIMIT ?"
+    with closing(_conn()) as c:
+        return c.execute(sql, args + [limit]).fetchall()
+
+
+def inbox_new_count(owner: bool) -> int:
+    with closing(_conn()) as c:
+        return c.execute(
+            "SELECT COUNT(*) FROM feedback WHERE status='new'" + ("" if owner else " AND role='student'")
+        ).fetchone()[0]
+
+
+def set_feedback(fid: int, status: str, reply: str | None = None) -> bool:
+    with closing(_conn()) as c:
+        if reply is not None:
+            cur = c.execute("UPDATE feedback SET status=?, reply=?, replied_at=CURRENT_TIMESTAMP WHERE id=?", (status, reply, fid))
+        else:
+            cur = c.execute("UPDATE feedback SET status=? WHERE id=?", (status, fid))
+        _commit(c)
+        return cur.rowcount > 0
+
+
+# ---------- sinflar va o'qituvchilar ----------
+def add_class(name: str) -> int | None:
+    try:
+        with closing(_conn()) as c:
+            cur = c.execute("INSERT INTO classes (name) VALUES (?)", (name,))
+            _commit(c)
+            return cur.lastrowid
+    except sqlite3.IntegrityError:
+        return None  # shu nomli sinf bor
+
+
+def rename_class(class_id: int, name: str) -> str:
+    try:
+        with closing(_conn()) as c:
+            cur = c.execute("UPDATE classes SET name=? WHERE id=?", (name, class_id))
+            _commit(c)
+            return "ok" if cur.rowcount else "missing"
+    except sqlite3.IntegrityError:
+        return "exists"
+
+
+def delete_class(class_id: int) -> str:
+    """Sinfni o'chiradi (o'quvchilar sinfsiz bo'lib qoladi). Vazifasi bor sinf o'chmaydi."""
+    with closing(_conn()) as c:
+        if not c.execute("SELECT 1 FROM classes WHERE id=?", (class_id,)).fetchone():
+            return "missing"
+        if c.execute("SELECT 1 FROM tasks WHERE class_id=?", (class_id,)).fetchone():
+            return "has_tasks"
+        c.execute("UPDATE users SET class_id=NULL WHERE class_id=?", (class_id,))
+        c.execute("DELETE FROM classes WHERE id=?", (class_id,))
+        _commit(c)
+        return "ok"
+
+
+def list_classes() -> list[dict]:
+    with closing(_conn()) as c:
+        return [dict(r) for r in c.execute(
+            """SELECT k.id, k.name, (SELECT COUNT(*) FROM users u WHERE u.class_id=k.id) AS students,
+                      (SELECT COUNT(*) FROM tasks t WHERE t.class_id=k.id) AS tasks
+               FROM classes k ORDER BY k.name"""
+        )]
+
+
+def get_class(class_id: int | None):
+    if not class_id:
+        return None
+    with closing(_conn()) as c:
+        return c.execute("SELECT * FROM classes WHERE id=?", (class_id,)).fetchone()
+
+
+def user_class(user_id: int) -> int | None:
+    with closing(_conn()) as c:
+        r = c.execute("SELECT class_id FROM users WHERE id=?", (user_id,)).fetchone()
+        return r["class_id"] if r else None
+
+
+def set_user_class(user_id: int, class_id: int | None) -> bool:
+    with closing(_conn()) as c:
+        if class_id and not c.execute("SELECT 1 FROM classes WHERE id=?", (class_id,)).fetchone():
+            return False
+        cur = c.execute("UPDATE users SET class_id=? WHERE id=?", (class_id or None, user_id))
+        _commit(c)
+        return cur.rowcount > 0
+
+
+def for_user(task, class_id: int | None) -> bool:
+    """Vazifa shu sinf o'quvchisiga tegishlimi? (class_id yo'q vazifa = hammaga)"""
+    return not task["class_id"] or task["class_id"] == class_id
+
+
+def all_students(exclude=()) -> list:
+    """Barcha o'quvchilar (o'qituvchilardan tashqari), sinf nomi bilan."""
+    with closing(_conn()) as c:
+        rows = c.execute(
+            """SELECT u.id, u.full_name, u.username, u.started, u.in_group, u.class_id, k.name AS class_name
+               FROM users u LEFT JOIN classes k ON k.id = u.class_id ORDER BY u.full_name"""
+        ).fetchall()
+    return [r for r in rows if r["id"] not in exclude]
+
+
+def list_teachers() -> list[dict]:
+    with closing(_conn()) as c:
+        return [dict(r) for r in c.execute("SELECT id, name FROM teachers ORDER BY name")]
+
+
+def add_teacher(user_id: int, name: str | None) -> None:
+    with closing(_conn()) as c:
+        c.execute("INSERT INTO teachers (id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name", (user_id, name))
+        _commit(c)
+
+
+def remove_teacher(user_id: int) -> bool:
+    with closing(_conn()) as c:
+        cur = c.execute("DELETE FROM teachers WHERE id=?", (user_id,))
+        _commit(c)
+        return cur.rowcount > 0
+
+
+def find_user(query: str):
+    """ID yoki @username bo'yicha foydalanuvchi (botga kirgan bo'lishi kerak)."""
+    q = query.strip().lstrip("@")
+    with closing(_conn()) as c:
+        if q.lstrip("-").isdigit():
+            return c.execute("SELECT * FROM users WHERE id=?", (int(q),)).fetchone()
+        return c.execute("SELECT * FROM users WHERE lower(username)=lower(?)", (q,)).fetchone()
 
 
 def group_members():
@@ -206,19 +410,19 @@ def export_all() -> dict[str, list[tuple]]:
 
 # ---------- tasks ----------
 def add_task(title: str, description: str, deadline: str | None, deadline_at: str | None = None,
-             late_mode: str = "mark", late_penalty: int = 0) -> int:
+             late_mode: str = "mark", late_penalty: int = 0, class_id: int | None = None) -> int:
     with closing(_conn()) as c:
         cur = c.execute(
-            """INSERT INTO tasks (title, description, deadline, deadline_at, late_mode, late_penalty)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (title, description, deadline, deadline_at, late_mode, late_penalty),
+            """INSERT INTO tasks (title, description, deadline, deadline_at, late_mode, late_penalty, class_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (title, description, deadline, deadline_at, late_mode, late_penalty, class_id or None),
         )
         _commit(c)
         return cur.lastrowid
 
 
 def update_task(task_id: int, title: str, description: str, deadline: str | None, deadline_at: str | None,
-                late_mode: str, late_penalty: int, reset_reminders: bool) -> bool:
+                late_mode: str, late_penalty: int, reset_reminders: bool, class_id=...) -> bool:
     """Vazifani tahrirlaydi. Muddat o'zgargan bo'lsa, eslatmalar qayta yoqiladi."""
     with closing(_conn()) as c:
         cur = c.execute(
@@ -228,6 +432,8 @@ def update_task(task_id: int, title: str, description: str, deadline: str | None
             (title, description, deadline, deadline_at, late_mode, late_penalty,
              int(reset_reminders), int(reset_reminders), task_id),
         )
+        if class_id is not ...:
+            c.execute("UPDATE tasks SET class_id=? WHERE id=?", (class_id or None, task_id))
         _commit(c)
         return cur.rowcount > 0
 
@@ -278,11 +484,11 @@ def get_task(task_id: int):
         return c.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
 
 
-def active_tasks():
+def active_tasks(class_id=...):
+    """Faol vazifalar. class_id berilsa (None ham), faqat shu sinf o'quvchisi ko'radiganlari."""
     with closing(_conn()) as c:
-        return c.execute(
-            "SELECT * FROM tasks WHERE active=1 ORDER BY id DESC"
-        ).fetchall()
+        rows = c.execute("SELECT * FROM tasks WHERE active=1 ORDER BY id DESC").fetchall()
+    return rows if class_id is ... else [t for t in rows if for_user(t, class_id)]
 
 
 def close_task(task_id: int) -> bool:
@@ -302,15 +508,51 @@ def get_user_submission(task_id: int, user_id: int):
         ).fetchone()
 
 
-def add_submission(task_id, user_id, content_type, text, file_id, late: bool = False) -> int:
+def add_submission(task_id, user_id, content_type, text, file_id, late: bool = False, files=None) -> int:
+    """files: [(file_id, kind, name), ...] – bir nechta fayl (birinchisi file_id/content_type bilan bir xil)."""
     with closing(_conn()) as c:
         cur = c.execute(
             """INSERT INTO submissions (task_id, user_id, content_type, text, file_id, late)
                VALUES (?, ?, ?, ?, ?, ?)""",
             (task_id, user_id, content_type, text, file_id, int(late)),
         )
+        sub_id = cur.lastrowid
+        for f in files or ([(file_id, content_type, None)] if file_id else []):
+            c.execute("INSERT INTO files (owner, owner_id, file_id, kind, name) VALUES ('sub', ?, ?, ?, ?)",
+                      (sub_id, f[0], f[1], f[2] if len(f) > 2 else None))
         _commit(c)
-        return cur.lastrowid
+        return sub_id
+
+
+def add_files(owner: str, owner_id: int, files) -> None:
+    with closing(_conn()) as c:
+        for f in files:
+            c.execute("INSERT INTO files (owner, owner_id, file_id, kind, name) VALUES (?, ?, ?, ?, ?)",
+                      (owner, owner_id, f[0], f[1], f[2] if len(f) > 2 else None))
+        _commit(c)
+
+
+def get_files(owner: str, owner_id: int) -> list:
+    """Fayllar yuklangan tartibda. Eski topshiriqlar uchun (files jadvali yo'q) submissions.file_id ishlatiladi."""
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT id, file_id, kind, name FROM files WHERE owner=? AND owner_id=? ORDER BY id", (owner, owner_id)).fetchall()
+        if rows or owner != "sub":
+            return rows
+        return c.execute(
+            "SELECT 0 AS id, file_id, content_type AS kind, NULL AS name FROM submissions WHERE id=? AND file_id IS NOT NULL",
+            (owner_id,),
+        ).fetchall()
+
+
+def get_file_row(fid: int):
+    with closing(_conn()) as c:
+        return c.execute("SELECT * FROM files WHERE id=?", (fid,)).fetchone()
+
+
+def delete_file(fid: int) -> None:
+    with closing(_conn()) as c:
+        c.execute("DELETE FROM files WHERE id=?", (fid,))
+        _commit(c)
 
 
 def get_submission(sub_id: int):
@@ -382,11 +624,11 @@ def stats_snapshot(exclude=()) -> dict:
         students = [
             dict(r)
             for r in c.execute(
-                "SELECT id, full_name, username FROM users ORDER BY full_name"
+                "SELECT id, full_name, username, class_id FROM users ORDER BY full_name"
             )
             if r["id"] not in exclude
         ]
-        tasks = [dict(r) for r in c.execute("SELECT id, title, active FROM tasks ORDER BY id DESC")]
+        tasks = [dict(r) for r in c.execute("SELECT id, title, active, class_id FROM tasks ORDER BY id DESC")]
         subs = [
             dict(r)
             for r in c.execute(
@@ -413,7 +655,9 @@ def stats_snapshot(exclude=()) -> dict:
         t["redo"] = sum(1 for s in ts if s["status"] == "redo")
         t["avg"] = avg(s["num"] for s in ts)
         done = {s["user_id"] for s in ts}
-        t["missing"] = [st for st in students if st["id"] not in done]
+        aud = [st for st in students if not t["class_id"] or st["class_id"] == t["class_id"]]
+        t["audience"] = len(aud)
+        t["missing"] = [st for st in aud if st["id"] not in done]
     for st in students:
         mine = [s for s in subs if s["user_id"] == st["id"]]
         st["submitted"] = len(mine)
@@ -482,8 +726,10 @@ def set_meta(key: str, value: str) -> None:
 def student_summary(user_id: int) -> dict:
     """O'quvchining o'z natijalari: nechta vazifa topshirgan va o'rtacha bahosi."""
     snap = stats_snapshot()
-    active = [t for t in snap["tasks"] if t["active"]]
     me = next((s for s in snap["students"] if s["id"] == user_id), None)
+    cid = me["class_id"] if me else user_class(user_id)
+    mine_tasks = [t for t in snap["tasks"] if for_user(t, cid)]  # faqat o'z sinfiga tegishli vazifalar
+    active = [t for t in mine_tasks if t["active"]]
     done = {s["task_id"] for s in snap["subs"] if s["user_id"] == user_id}
     points = me["points"] if me else 0
     graded = me["graded"] if me else 0
@@ -497,7 +743,7 @@ def student_summary(user_id: int) -> dict:
         "graded": graded,
         "rank": rank,
         "ranked_total": sum(1 for st in snap["students"] if st["graded"]),
-        "total_tasks": len(snap["tasks"]),
+        "total_tasks": len(mine_tasks),
         "active_missing": [t["title"] for t in active if t["id"] not in done],
     }
 

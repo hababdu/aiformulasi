@@ -30,14 +30,16 @@ const I = { // 24x24 chiziqli ikonkalar
   redo: '<path d="M4 12a8 8 0 1 1 2.6 5.9"/><path d="M4 18v-5h5"/>', hourglass: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>', flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/>',
   mega: '<path d="M3 10v4h4l7 4V6L7 10z"/><path d="M17.5 8.5a5 5 0 0 1 0 7"/>', sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>', inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
+  cls: '<path d="M12 3 2 8l10 5 10-5z"/><path d="M6 10.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-5.5"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
 const CHEV = '<svg class="chev" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m1 1 6 6-6 6"/></svg>';
 
-function cell({ lead, href, icon, color, title, sub, val, chev = true, cls = "", wrap = false, action, id }) {
+function cell({ lead, href, icon, color, title, sub, val, chev = true, cls = "", wrap = false, action, id, data }) {
   const tag = href || action ? "a" : "div";
-  const attrs = (href ? ` href="${href}"` : "") + (action ? ` data-action="${action}" href="javascript:void(0)"` : "") + (id != null ? ` data-id="${esc(id)}"` : "");
+  const attrs = (href ? ` href="${href}"` : "") + (action ? ` data-action="${action}" href="javascript:void(0)"` : "") + (id != null ? ` data-id="${esc(id)}"` : "") + (data ? ` data-cls="${esc(data)}"` : "");
   return `<${tag} class="cell ${icon || lead ? "has-icon" : ""} ${cls}"${attrs}>` +
     (lead ? lead : "") + (icon ? `<span class="ico" style="--c:${color || "var(--button)"}">${svg(icon)}</span>` : "") +
     `<span class="body"><div class="title ${wrap ? "wrap" : ""}">${title}</div>${sub ? `<div class="sub ${wrap ? "wrap" : ""}">${sub}</div>` : ""}</span>` +
@@ -73,7 +75,7 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(j.error || "Xatolik: " + r.status);
   return j;
 }
-async function fileUrl(id) { const r = await api("/file/" + id, { raw: true }); return URL.createObjectURL(await r.blob()); }
+async function fileUrl(path) { const r = await api(path, { raw: true }); return URL.createObjectURL(await r.blob()); }
 
 /* ---------- Telegram tugmalari (MainButton / BackButton) ---------- */
 function setMain(text, handler, { disabled = false, danger = false } = {}) {
@@ -122,6 +124,7 @@ async function studentTasks() {
     empty("📚", "Hozircha vazifa yo'q", "Yangi vazifa berilganda shu yerda ko'rinadi");
 }
 
+const attach = (t) => (t.files && t.files.length) ? section("📎 Biriktirilgan fayllar", t.files.map((f) => cell({ icon: "clip", color: "var(--orange)", title: esc(f.name || (f.type === "photo" ? "Rasm" : "Fayl")), sub: "Yuklab olish", action: "dl", id: "/taskfile/" + f.id, chev: false })).join("")) : "";
 function lateInfo(t) {
   if (!t.deadline) return "";
   if (t.late_mode === "block") return `<p class="hint" style="margin-top:6px">${t.overdue ? "🚫 Muddat tugagan, topshirib bo'lmaydi" : "🚫 Muddatdan keyin topshirib bo'lmaydi"}</p>`;
@@ -136,38 +139,45 @@ async function taskPage(id) {
   const hist = t.mine.map((s) => `<div class="pad" style="padding-top:12px;padding-bottom:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span class="hint">${dt(s.created_at)}${s.late ? " · <b style=\"color:var(--red)\">kechikdi</b>" : ""}</span>${pill(s)}</div>
       ${s.text ? `<p class="p">${esc(s.text)}</p>` : ""}
-      ${s.has_file ? `<div class="hint" style="margin-top:6px">📎 ${s.type === "photo" ? "Rasm" : "Fayl"} biriktirilgan</div>` : ""}
+      ${s.has_file ? `<div class="hint" style="margin-top:6px">📎 ${s.files.length > 1 ? s.files.length + " ta fayl" : s.type === "photo" ? "Rasm" : "Fayl"} biriktirilgan</div>` : ""}
       ${s.comment ? `<div class="quote" style="margin-top:8px">💬 ${esc(s.comment)}</div>` : ""}</div>`).join('<div style="border-top:.5px solid var(--sep);margin-left:14px"></div>');
   const html = `<div class="section"><div class="pad"><h1 class="h1">${esc(t.title)}</h1><p class="p">${esc(t.description)}</p>
-      ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}${lateInfo(t)}</div></div>` +
+      ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}${lateInfo(t)}</div></div>` + attach(t) +
     section("🗂 Mening topshiriqlarim", hist) +
     (!t.active ? `<div class="section-note">Bu vazifa yopilgan.</div>` : (!canSubmit && t.why && !last) ? `<div class="section-note" style="color:var(--red)">${esc(t.why)}</div>` : last && last.status === "pending" ? `<div class="section-note">Ishingiz tekshirilmoqda. Natija chiqqach, bot sizga xabar yuboradi.</div>` : last && last.status === "graded" ? `<div class="section-note">Bu vazifa baholangan.</div>` : "");
   return { html, after: () => canSubmit && setMain(last ? "Qayta topshirish" : "Topshirish", () => (location.hash = "#/submit/" + id)) };
 }
 
-let picked = null;
+let picked = [];
+const MAXF = 5;
+const pickedHtml = () => picked.length
+  ? picked.map((f, i) => cell({ icon: "clip", color: "var(--green)", title: esc(f.name), sub: (f.size / 1048576).toFixed(1) + " MB · olib tashlash", action: "unpick", id: i, chev: false })).join("") +
+    (picked.length < MAXF ? cell({ icon: "plus", color: "var(--orange)", title: "Yana fayl qo'shish", sub: `${picked.length}/${MAXF}`, action: "pick" }) : "")
+  : cell({ icon: "clip", color: "var(--orange)", title: "Rasm yoki fayl biriktirish", sub: `${MAXF} tagacha, har biri 15 MB gacha`, action: "pick" });
+const refreshPicked = () => { const el = document.getElementById("filebox") || document.getElementById("tpicked"); if (el) el.innerHTML = pickedHtml(); };
+function wirePick(room = MAXF) {
+  const file = document.getElementById("file");
+  file.onchange = () => {
+    for (const f of file.files) { if (picked.length < room) picked.push(f); else { toast(`Ko'pi bilan ${MAXF} ta fayl`); break; } }
+    file.value = ""; refreshPicked();
+  };
+}
 async function submitPage(id) {
   const t = await api("/tasks/" + id);
-  picked = null;
+  picked = [];
   const html = `<div class="section-title">${esc(t.title)}</div>
     <div class="section"><textarea id="txt" class="field" placeholder="Javobingizni yozing…"></textarea></div>
-    <div class="section-title">Fayl</div>
-    <div class="section" id="filebox">${cell({ icon: "clip", color: "var(--orange)", title: "Rasm yoki fayl biriktirish", sub: "20 MB gacha", action: "pick" })}</div>
-    <input type="file" id="file" hidden>
+    <div class="section-title">Fayllar</div>
+    <div class="section" id="filebox">${pickedHtml()}</div>
+    <input type="file" id="file" multiple hidden>
     <div class="section-note">Matn, rasm yoki fayl yuborishingiz mumkin (kamida bittasi kerak).</div>`;
   return { html, after: () => {
-    const file = document.getElementById("file");
-    file.onchange = () => {
-      picked = file.files[0] || null;
-      document.getElementById("filebox").innerHTML = picked
-        ? cell({ icon: "clip", color: "var(--green)", title: esc(picked.name), sub: (picked.size / 1048576).toFixed(1) + " MB · almashtirish", action: "pick" })
-        : cell({ icon: "clip", color: "var(--orange)", title: "Rasm yoki fayl biriktirish", sub: "20 MB gacha", action: "pick" });
-    };
+    wirePick();
     setMain("Yuborish", async () => {
       const text = document.getElementById("txt").value.trim();
-      if (!text && !picked) { notify("error"); return alertBox("Matn yozing yoki fayl biriktiring"); }
-      if (picked && picked.size > 15 * 1048576) { notify("error"); return alertBox("Fayl 15 MB dan katta bo'lmasligi kerak"); }
-      const fd = new FormData(); fd.append("task_id", id); fd.append("text", text); if (picked) fd.append("file", picked);
+      if (!text && !picked.length) { notify("error"); return alertBox("Matn yozing yoki fayl biriktiring"); }
+      if (picked.some((f) => f.size > 15 * 1048576)) { notify("error"); return alertBox("Har bir fayl 15 MB dan katta bo'lmasligi kerak"); }
+      const fd = new FormData(); fd.append("task_id", id); fd.append("text", text); picked.forEach((f) => fd.append("file", f));
       progress(true);
       try { await api("/submit", { method: "POST", body: fd }); notify("success"); toast("✅ Vazifa qabul qilindi"); location.hash = "#/"; }
       catch (e) { notify("error"); alertBox(e.message); }
@@ -212,7 +222,7 @@ async function adminTasks() {
   const { tasks } = await api("/tasks");
   const act = tasks.filter((t) => t.active), done = tasks.filter((t) => !t.active);
   const row = (t) => cell({ href: "#/task/" + t.id, icon: t.pending ? "hourglass" : "tasks", color: t.pending ? "var(--orange)" : "var(--blue)", title: esc(t.title), wrap: true,
-    sub: `<div class="bar" style="margin:6px 0 4px"><i style="width:0" data-w="${pct(t.submitted, t.students)}"></i></div>${t.submitted}/${t.students} topshirdi${t.pending ? ` · <span style="color:var(--orange)">${t.pending} ta tekshirilmagan</span>` : ""}`, chev: true });
+    sub: `<div class="bar" style="margin:6px 0 4px"><i style="width:0" data-w="${pct(t.submitted, t.students)}"></i></div>${t.class_name ? `🎓 ${esc(t.class_name)} · ` : ""}${t.submitted}/${t.students} topshirdi${t.pending ? ` · <span style="color:var(--orange)">${t.pending} ta tekshirilmagan</span>` : ""}`, chev: true });
   return section("", cell({ href: "#/new", icon: "plus", color: "var(--green)", title: '<span style="color:var(--link)">Yangi vazifa</span>' })) +
     section("🟢 Faol vazifalar", act.map(row).join("")) + section("🔒 Yopilgan", done.slice(0, 10).map((t) => cell({ href: "#/task/" + t.id, icon: "lock", color: "var(--hint)", title: esc(t.title), val: `${t.submitted}/${t.students}` })).join("")) +
     (tasks.length ? "" : empty("📋", "Vazifa yo'q", "«Yangi vazifa» tugmasi bilan birinchisini bering"));
@@ -221,7 +231,7 @@ async function adminTasks() {
 async function adminTask(t) {
   const list = t.submissions.map((s) => cell({ href: "#/review/" + s.id, ...stIcon(s), title: esc(s.who), sub: (s.username ? "@" + esc(s.username) : dt(s.created_at)) + (s.late ? " · kechikdi" : ""), val: pill(s) })).join("");
   const html = `<div class="section"><div class="pad"><h1 class="h1">${esc(t.title)}</h1><p class="p">${esc(t.description)}</p>
-      ${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}${lateInfo(t)}</div></div>` +
+      ${t.class_name ? `<p class="hint" style="margin-top:10px">🎓 Sinf: ${esc(t.class_name)}</p>` : ""}${t.deadline ? `<p class="hint" style="margin-top:10px">⏰ Muddat: ${esc(t.deadline)}</p>` : ""}${lateInfo(t)}</div></div>` + attach(t) +
     section(`📥 Topshirganlar (${t.submissions.length})`, list) +
     section("", cell({ href: "#/edit/" + t.id, icon: "pencil", color: "var(--blue)", title: "Tahrirlash" }) +
       (t.active ? cell({ action: "close", id: t.id, icon: "lock", color: "var(--orange)", title: "Vazifani yopish", cls: "danger", chev: false }) : "") +
@@ -234,15 +244,25 @@ const penChips = (cur) => [0, 1, 2, 3].map((n) => `<button data-p="${n}" class="
 async function taskForm(id) {
   const t = id ? await api("/tasks/" + id) : { title: "", description: "", deadline_input: "", late_mode: "mark", late_penalty: 0 };
   const edit = !!id;
+  picked = [];
+  const classes = (await api("/classes")).items;
   const html = `<div class="section"><input id="t_title" class="field" placeholder="Vazifa nomi" maxlength="200" value="${esc(t.title)}"><textarea id="t_desc" class="field" placeholder="Tavsif: nima qilish kerak?">${esc(t.description)}</textarea></div>
+    ${classes.length ? `<div class="section-title">Kimga beriladi</div><div class="section"><div class="chips" id="t_cls" style="flex-wrap:wrap"><button data-c="0" class="${!t.class_id ? "on" : ""}">👥 Hamma</button>${classes.map((k) => `<button data-c="${k.id}" class="${t.class_id === k.id ? "on" : ""}">🎓 ${esc(k.name)}</button>`).join("")}</div></div>` : ""}
     <div class="section-title">Muddat (ixtiyoriy)</div><div class="section"><input id="t_dl" type="datetime-local" class="field" value="${esc(t.deadline_input || "")}"></div>
     <div class="section-note">Muddatdan 1 kun va 2 soat oldin topshirmaganlarga bot eslatma yuboradi.${edit && t.deadline && !t.deadline_input ? " Hozirgi muddat: " + esc(t.deadline) : ""}</div>
+    <div class="section-title">Fayllar (ixtiyoriy)</div>
+    <div class="section" id="tfiles">${(t.files || []).map((f) => cell({ icon: "clip", color: "var(--green)", title: esc(f.name || "Fayl"), sub: "O'chirish", action: "delfile", id: f.id, chev: false })).join("")}<div id="tpicked">${pickedHtml()}</div></div>
+    <input type="file" id="file" multiple hidden>
     <div class="section-title">Muddatdan keyin</div>
     <div class="section"><div class="seg" id="t_mode" style="margin:10px"><a data-m="mark" class="${t.late_mode !== "block" ? "on" : ""}">Qabul qilish</a><a data-m="block" class="${t.late_mode === "block" ? "on" : ""}">Taqiqlash</a></div></div>
     <div id="t_penbox"><div class="section-title">Kechikish jarimasi</div><div class="section"><div class="chips" id="t_pen">${penChips(t.late_penalty || 0)}</div></div>
     <div class="section-note">Kechikib topshirilgan ish bahosidan shuncha ball ayriladi.</div></div>
     ${edit ? `<div class="section" style="margin-top:16px">${cell({ action: "notify", title: '<span id="nt">🔔 O\'quvchilarga xabar berish: ha</span>', chev: false })}</div>` : `<div class="section-note">Yaratilgach, vazifa botga kirgan hamma o'quvchilarga xabar bo'lib yuboriladi.</div>`}`;
   return { html, after: () => {
+    wirePick(MAXF - (t.files || []).length);
+    let clsId = t.class_id || 0;
+    const cc = document.getElementById("t_cls");
+    if (cc) cc.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; haptic(); clsId = +b.dataset.c; cc.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); };
     let mode = t.late_mode === "block" ? "block" : "mark", pen = t.late_penalty || 0, notifyOn = true;
     const sync = () => (document.getElementById("t_penbox").style.display = mode === "block" ? "none" : "");
     sync();
@@ -257,11 +277,11 @@ async function taskForm(id) {
       let deadline = "";
       if (raw) { const d = new Date(raw); const z = (n) => String(n).padStart(2, "0"); deadline = `${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; }
       else if (edit && t.deadline && !t.deadline_input) deadline = t.deadline;
-      const body = { title, description, deadline, late_mode: mode, late_penalty: pen, notify: notifyOn };
+      const body = { title, description, deadline, late_mode: mode, late_penalty: pen, notify: notifyOn, class_id: clsId };
       progress(true);
       try {
-        if (edit) { const r = await api(`/tasks/${id}/update`, { method: "POST", body }); notify("success"); toast(r.notified ? `✅ Saqlandi, ${r.notified} ta o'quvchiga xabar ketdi` : "✅ Saqlandi"); location.replace("#/task/" + id); }
-        else { const r = await api("/tasks", { method: "POST", body }); notify("success"); toast(`✅ Yuborildi: ${r.sent} ta o'quvchi`); location.hash = "#/"; }
+        if (edit) { const r = await api(`/tasks/${id}/update`, { method: "POST", body }); if (picked.length) { const fd = new FormData(); picked.forEach((f) => fd.append("file", f)); await api(`/tasks/${id}/files`, { method: "POST", body: fd }); } notify("success"); toast(r.notified ? `✅ Saqlandi, ${r.notified} ta o'quvchiga xabar ketdi` : "✅ Saqlandi"); location.replace("#/task/" + id); }
+        else { let payload = body; if (picked.length) { payload = new FormData(); payload.append("data", JSON.stringify(body)); picked.forEach((f) => payload.append("file", f)); } const r = await api("/tasks", { method: "POST", body: payload }); notify("success"); toast(`✅ Yuborildi: ${r.sent} ta o'quvchi`); location.hash = "#/"; }
       } catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
     });
   } };
@@ -275,10 +295,10 @@ function reviewCard(it, readonly) {
       <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(it.who)}</b>${readonly ? pill(it) : ""}</div>${it.late ? `<div class="hint" style="color:var(--red)">⌛ Kechikib topshirilgan</div>` : ""}
       <div class="hint" style="margin:2px 0 10px">${esc(it.task)}${it.username ? " · @" + esc(it.username) : ""}</div>
       ${it.text ? `<p class="p">${esc(it.text)}</p>` : ""}</div>
-      ${it.has_file ? (it.type === "photo" ? `<img class="img" id="subimg" alt="">` : cell({ icon: "clip", color: "var(--orange)", title: "Faylni ochish", sub: "Yuklab olinadi", action: "dl", id: it.id })) : ""}
+      ${(it.files || []).map((f) => f.type === "photo" ? `<img class="img" data-fi="${f.i}" alt="">` : cell({ icon: "clip", color: "var(--orange)", title: esc(f.name || "Faylni ochish"), sub: "Yuklab olinadi", action: "dl", id: `/file/${it.id}?i=${f.i}` })).join("")}
     </div>${readonly && it.comment ? `<div class="section-note">💬 ${esc(it.comment)}</div>` : ""}`;
 }
-async function loadImg(id) { const el = document.getElementById("subimg"); if (el) { try { el.src = await fileUrl(id); } catch (_) { el.replaceWith(Object.assign(document.createElement("div"), { className: "pad hint", textContent: "Rasmni yuklab bo'lmadi" })); } } }
+async function loadImg(id) { for (const el of document.querySelectorAll("img[data-fi]")) { try { el.src = await fileUrl(`/file/${id}?i=${el.dataset.fi}`); } catch (_) { el.replaceWith(Object.assign(document.createElement("div"), { className: "pad hint", textContent: "Rasmni yuklab bo'lmadi" })); } } }
 
 function gradeUI(change) {
   return `<div class="section-title">${change ? "Bahoni o'zgartirish" : "Baho"}</div><div class="section"><div class="grades" id="grades">${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((g) => `<button data-g="${g}">${g}</button>`).join("")}</div></div>
@@ -364,7 +384,10 @@ async function statsPage(tab = "home") {
 }
 
 async function morePage() {
+  const fbNew = (await api("/me")).feedback_new;
   return section("", cell({ href: "#/students", icon: "people", color: "var(--blue)", title: "O'quvchilar" }) +
+    cell({ href: "#/inbox", icon: "inbox", color: "var(--orange)", title: "Murojaatlar", sub: "O'quvchilarning muammo va takliflari", val: fbNew ? `<span class="pill red">${fbNew}</span>` : "" }) +
+    cell({ href: "#/feedback", icon: "chat", color: "var(--blue)", title: "Muammo yoki taklif yuborish", sub: "Bot yaratuvchisiga" }) +
     cell({ href: "#/announce", icon: "mega", color: "var(--pink, #ff2d55)", title: "E'lon yuborish", sub: "Hamma o'quvchilarga xabar" }) +
     cell({ action: "journal", icon: "sheet", color: "var(--green)", title: "Excel jurnal", sub: "Fayl Telegram'ga yuboriladi", chev: false }) +
     cell({ action: "backup", icon: "box", color: "var(--teal)", title: "Zahira nusxa", sub: "Kanalga va sizga CSV yuboriladi", chev: false }) +
@@ -373,9 +396,42 @@ async function morePage() {
 
 async function studentsPage() {
   const s = await api("/students");
-  if (!s.group) return empty("👥", "Guruh ulanmagan", "Sozlamalardan o'quvchilar guruhini ulang");
-  const list = s.items.map((i) => cell({ lead: ava(i.name), title: esc(i.name), sub: (i.username ? "@" + esc(i.username) : "") + (i.started ? "" : (i.username ? " · " : "") + "⚠️ botni ishga tushirmagan"), chev: false })).join("");
-  return section(`Ro'yxatda: ${s.items.length}${s.total != null ? ` (guruhda jami ${s.total})` : ""}`, list, "Telegram botga guruh a'zolari ro'yxatini bermaydi: o'quvchi guruhga kirganda, yozganda yoki botni ishga tushirganda ro'yxatga qo'shiladi.") || empty("👥", "Hali o'quvchi yo'q");
+  const top = section("", cell({ href: "#/classes", icon: "cls", color: "var(--purple)", title: "Sinflar", sub: s.classes.length ? s.classes.map((k) => esc(k.name)).join(", ") : "Sinf yaratib, o'quvchilarni guruhlang", val: s.classes.length || "" }));
+  if (!s.items.length) return top + empty("👥", "Hali o'quvchi yo'q", s.group ? "O'quvchi botni ishga tushirgach yoki guruhga yozgach shu yerda ko'rinadi" : "Sozlamalardan o'quvchilar guruhini ulang");
+  const list = s.items.map((i) => cell({ href: "#/student/" + i.id, lead: ava(i.name), title: esc(i.name), sub: (i.username ? "@" + esc(i.username) : "") + (i.started ? "" : (i.username ? " · " : "") + "⚠️ botni ishga tushirmagan"), val: i.class_name ? `<span class="pill blue">🎓 ${esc(i.class_name)}</span>` : "" })).join("");
+  return top + section(`Ro'yxatda: ${s.items.length}${s.total != null ? ` (guruhda jami ${s.total})` : ""}`, list, "O'quvchini bosib, sinfini tanlang. Sinfsiz o'quvchilar faqat «hamma uchun» vazifalarni ko'radi.");
+}
+
+async function studentPage(id) {
+  const s = await api("/students");
+  const st = s.items.find((i) => String(i.id) === String(id));
+  if (!st) return empty("🤷", "O'quvchi topilmadi");
+  const opts = [{ id: 0, name: "Sinfsiz" }, ...s.classes].map((k) => cell({ action: "setcls", id: st.id, data: k.id, icon: k.id ? "cls" : "people", color: k.id ? "var(--purple)" : "var(--hint)", title: esc(k.name), val: (k.id || 0) === (st.class_id || 0) ? `<span style="color:var(--button)">✓</span>` : "", chev: false })).join("");
+  return `<div class="hero"><div class="avatar" style="background:linear-gradient(135deg,${hue(st.name)},var(--button))">${esc(initials(st.name))}</div><div class="name">${esc(st.name)}</div><div class="hint">${st.username ? "@" + esc(st.username) : ""}</div></div>` +
+    section("Sinfi", opts, s.classes.length ? "" : "Avval «O'quvchilar → Sinflar» bo'limida sinf yarating.");
+}
+
+async function classesPage() {
+  const { items } = await api("/classes");
+  const list = items.map((k) => cell({ href: "#/class/" + k.id, icon: "cls", color: "var(--purple)", title: esc(k.name), sub: `${k.students} o'quvchi · ${k.tasks} vazifa` })).join("");
+  return section("", cell({ href: "#/class/new", icon: "plus", color: "var(--green)", title: '<span style="color:var(--link)">Yangi sinf</span>' })) +
+    (items.length ? section("🎓 Sinflar", list) : empty("🎓", "Sinf yo'q", "Masalan: 9-A yoki «Ertalabki guruh»")) +
+    '<div class="section-note">Vazifa yaratganda uni butun o\'quvchilarga yoki bitta sinfga berishingiz mumkin.</div>';
+}
+
+async function classForm(id) {
+  const isNew = id === "new";
+  const k = isNew ? { name: "", students: 0, tasks: 0 } : (await api("/classes")).items.find((x) => String(x.id) === String(id));
+  if (!k) return empty("🤷", "Sinf topilmadi");
+  const html = `<div class="section"><input id="cn" class="field" maxlength="40" placeholder="Sinf nomi, masalan: 9-A" value="${esc(k.name)}"></div>` +
+    (isNew ? "" : `<div class="section-note">${k.students} o'quvchi · ${k.tasks} vazifa</div><div class="section" style="margin-top:16px">${cell({ action: "delcls", id: k.id, icon: "trash", color: "var(--red)", title: "Sinfni o'chirish", cls: "danger", chev: false })}</div>`);
+  return { html, after: () => setMain(isNew ? "Yaratish" : "Saqlash", async () => {
+    const name = document.getElementById("cn").value.trim();
+    if (!name) { notify("error"); return alertBox("Sinf nomini kiriting"); }
+    progress(true);
+    try { await api(isNew ? "/classes" : "/classes/" + id, { method: "POST", body: { name } }); notify("success"); toast("✅ Saqlandi"); location.replace("#/classes"); }
+    catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
+  }) };
 }
 
 async function announcePage() {
@@ -393,6 +449,70 @@ async function announcePage() {
   }) };
 }
 
+const FBK = { problem: "🐞 Muammo", idea: "💡 Taklif" };
+const FBS = { new: ["🆕 Yangi", "blue"], seen: ["👀 Ko'rildi", "orange"], done: ["✅ Hal qilindi", "green"] };
+const fbPill = (f) => `<span class="pill ${FBS[f.status][1]}">${FBS[f.status][0]}</span>`;
+
+async function feedbackPage() {
+  const { items } = await api("/feedback/mine");
+  const mine = items.map((f) => cell({ icon: f.kind === "problem" ? "flag" : "star", color: f.kind === "problem" ? "var(--red)" : "var(--orange)", title: esc(f.text.length > 90 ? f.text.slice(0, 90) + "…" : f.text), wrap: true, chev: false, val: fbPill(f),
+    sub: dt(f.created_at) + (f.reply ? `<br>↩️ <b>Javob:</b> ${esc(f.reply)}` : "") })).join("");
+  const html = `<div class="section-title">Nima yubormoqchisiz?</div>
+    <div class="section"><div class="seg" id="fk" style="margin:10px"><a data-k="problem" class="on">🐞 Muammo</a><a data-k="idea">💡 Taklif</a></div>
+    <textarea id="ftx" class="field" style="min-height:110px" maxlength="3000" placeholder="Muammoni batafsil yozing: nima qildingiz va nima bo'ldi?"></textarea></div>
+    <div class="section-note">Javob bo'lsa, bot orqali sizga yuboriladi. Bir soatda 5 tagacha murojaat yuborish mumkin.</div>` +
+    (mine ? section("📜 Mening murojaatlarim", mine) : "");
+  return { html, after: () => {
+    let kind = "problem";
+    document.getElementById("fk").onclick = (e) => { const a = e.target.closest("a"); if (!a) return; haptic(); kind = a.dataset.k;
+      document.querySelectorAll("#fk a").forEach((x) => x.classList.toggle("on", x === a));
+      document.getElementById("ftx").placeholder = kind === "problem" ? "Muammoni batafsil yozing: nima qildingiz va nima bo'ldi?" : "Taklifingizni yozing…"; };
+    setMain("Yuborish", async () => {
+      const text = document.getElementById("ftx").value.trim();
+      if (!text) { notify("error"); return alertBox("Matn yozing"); }
+      progress(true);
+      try { await api("/feedback", { method: "POST", body: { kind, text } }); notify("success"); toast("✅ Rahmat! Murojaat yuborildi"); route(); }
+      catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
+    });
+  } };
+}
+
+async function inboxPage(filter = "") {
+  const r = await api("/inbox?status=" + (filter === "all" ? "" : "open"));
+  const tabs = seg([["", "📬 Ochiq", "#/inbox"], ["all", "📚 Hammasi", "#/inbox/all"]], filter, "inbox");
+  if (!r.items.length) return tabs + empty("📭", "Murojaat yo'q", filter === "all" ? "Hali hech kim yozmagan" : "Hamma murojaatga javob berilgan");
+  return tabs + section(`${r.items.length} ta`, r.items.map((f) => cell({ href: "#/inbox/" + f.id, lead: ava(f.who), title: esc(f.who) + (f.role === "teacher" ? " 👨‍🏫" : ""), wrap: true, val: fbPill(f),
+    sub: `${FBK[f.kind]} · ${esc(f.text.length > 70 ? f.text.slice(0, 70) + "…" : f.text)}` })).join(""));
+}
+
+async function inboxItem(id) {
+  const f = await api("/inbox/" + id);
+  const html = `<div class="section"><div class="pad"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(f.who)}${f.role === "teacher" ? " 👨‍🏫" : ""}</b>${fbPill(f)}</div>
+    <div class="hint" style="margin:2px 0 10px">${FBK[f.kind]} · ${dt(f.created_at)}${f.username ? " · @" + esc(f.username) : ""}</div><p class="p">${esc(f.text)}</p></div>
+    ${f.has_file ? `<img class="img" id="fbimg" alt="">` : ""}</div>
+    ${f.reply ? `<div class="section-title">Sizning javobingiz</div><div class="section"><div class="pad"><p class="p">${esc(f.reply)}</p></div></div>` : ""}
+    <div class="section-title">${f.reply ? "Yangi javob" : "Javob"}</div>
+    <div class="section"><textarea id="frp" class="field" style="min-height:90px" maxlength="3000" placeholder="Javobingizni yozing (yozgan odamga botdan yuboriladi)…"></textarea></div>
+    ${f.status !== "done" ? `<div class="section" style="margin-top:16px">${cell({ action: "fbdone", id: f.id, icon: "check", color: "var(--green)", title: "Javobsiz «Hal qilindi» deb belgilash", chev: false })}</div>` : ""}`;
+  return { html, after: async () => {
+    if (f.has_file) { try { document.getElementById("fbimg").src = await fileUrl(`/feedback/${f.id}/file`); } catch (_) {} }
+    setMain("Javob yuborish", async () => {
+      const text = document.getElementById("frp").value.trim();
+      if (!text) { notify("error"); return alertBox("Javob matnini yozing"); }
+      progress(true);
+      try { await api(`/inbox/${f.id}/reply`, { method: "POST", body: { text } }); notify("success"); toast("✅ Javob yuborildi"); location.replace("#/inbox"); }
+      catch (e) { notify("error"); alertBox(e.message); } finally { progress(false); }
+    });
+  } };
+}
+
+async function teachersBlock() {
+  const t = await api("/teachers");
+  return section("👨‍🏫 Qo'shimcha o'qituvchilar", t.items.map((x) => cell({ action: "rmteacher", id: x.id, icon: "people", color: "var(--teal)", title: esc(x.name || String(x.id)), sub: "Olib tashlash uchun bosing · " + x.id, chev: false })).join("") +
+      `<input id="tch" class="field" placeholder="@username yoki Telegram ID">` + cell({ action: "addteacher", title: "O'qituvchi qo'shish", cls: "link center", chev: false }),
+    "Qo'shiladigan odam avval botga /start bosgan bo'lishi kerak. U o'quvchilarning ishlarini tekshira oladi va vazifa bera oladi.");
+}
+
 async function settingsPage() {
   const s = await api("/settings");
   const st = (c) => (c.id ? (c.title ? esc(c.title) : '<span style="color:var(--destructive)">Kirib bo\'lmadi</span>') : "Ulanmagan");
@@ -400,14 +520,14 @@ async function settingsPage() {
       `<input id="ch" class="field" inputmode="numeric" placeholder="Kanal ID: -100…">` + cell({ action: "setch", title: "Kanalni ulash", cls: "link center", chev: false }),
       "Botni kanalga admin qiling (xabar yuborish va tahrirlash huquqlari bilan), so'ng ID ni kiriting. Yoki botni admin qilganingizda botdagi tasdiqlash tugmasini bosing.") +
     section("O'quvchilar guruhi", cell({ icon: "people", color: "var(--green)", title: st(s.group), sub: s.group.id ? String(s.group.id) : "", chev: false }) +
-      `<input id="gr" class="field" inputmode="numeric" placeholder="Guruh ID: -100…">` + cell({ action: "setgr", title: "Guruhni ulash", cls: "link center", chev: false }));
+      `<input id="gr" class="field" inputmode="numeric" placeholder="Guruh ID: -100…">` + cell({ action: "setgr", title: "Guruhni ulash", cls: "link center", chev: false })) + (ME.owner ? await teachersBlock() : "");
 }
 
 /* ---------- Marshrutlash va o'tish animatsiyalari ---------- */
 const REDUCE = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(.22,.8,.24,1)";
 const ROOTS = { admin: { "": 0, review: 1, stats: 2, more: 3 }, user: { "": 0, profile: 1, ranking: 2 } };
-const SEGS = { review: { graded: 1, redo: 2 }, stats: { tasks: 1, top: 2, missing: 3 }, ranking: { week: 1 } };
+const SEGS = { review: { graded: 1, redo: 2 }, stats: { tasks: 1, top: 2, missing: 3 }, ranking: { week: 1 }, inbox: { all: 1 } };
 let prevMeta = null, saved = {}, prevSeg = {};
 
 /* Manzildan: bo'lim (tab), chuqurlik (level), segment tartibi */
@@ -416,7 +536,7 @@ function metaOf(h) {
   const roots = ME && ME.admin ? ROOTS.admin : ROOTS.user;
   const isId = /^\d+$/.test(b);
   if (a === "submit") return { h, level: 2, tab: -1, seg: 0, key: "submit" };
-  if (["task", "new", "edit", "announce", "students", "settings"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
+  if (["task", "new", "edit", "announce", "feedback", "inbox", "students", "student", "classes", "class", "settings"].includes(a) || (a === "review" && isId)) return { h, level: 1, tab: -1, seg: 0, key: a };
   return { h, level: 0, tab: roots[a] ?? 0, seg: (SEGS[a] || {})[b] || 0, key: a };
 }
 /* Mantiqiy "orqaga" manzili: ilovadan chiqib ketmaydi */
@@ -424,6 +544,12 @@ function parentOf(h) {
   const [, a = "", b = ""] = h.split("/");
   if (a === "submit" || a === "edit") return "#/task/" + b;
   if (a === "review" && /^\d+$/.test(b)) return "#/review";
+  if (a === "inbox" && /^\d+$/.test(b)) return "#/inbox";
+  if (a === "feedback") return ME && ME.admin ? "#/more" : "#/profile";
+  if (a === "inbox") return "#/more";
+  if (a === "student") return "#/students";
+  if (a === "class") return "#/classes";
+  if (a === "classes") return "#/students";
   if (a === "students" || a === "settings" || a === "announce") return "#/more";
   return "#/";
 }
@@ -504,13 +630,18 @@ async function route(forced) {
     if (!ME) { ME = await api("/me"); }
     const adm = ME.admin;
     if (!a) { tab = "tasks"; out = adm ? await adminTasks() : await studentTasks(); }
-    else if (a === "profile" && !adm) { tab = "profile"; out = await profilePage(); }
+    else if (a === "profile" && !adm) { tab = "profile"; out = (await profilePage()) + section("", cell({ href: "#/feedback", icon: "chat", color: "var(--blue)", title: "Muammo yoki taklif yuborish", sub: "Bot haqida fikringizni yozing" })); }
     else if (a === "ranking") { tab = "ranking"; out = await rankingPage(b || ""); }
     else if (a === "task") { out = await taskPage(b); }
     else if (a === "submit" && !adm) { out = await submitPage(b); }
     else if (a === "new" && adm) { out = await newTaskPage(); }
     else if (a === "edit" && adm) { out = await taskForm(b); }
     else if (a === "announce" && adm) { out = await announcePage(); }
+    else if (a === "student" && adm) { out = await studentPage(b); }
+    else if (a === "classes" && adm) { out = await classesPage(); }
+    else if (a === "class" && adm) { out = await classForm(b); }
+    else if (a === "feedback") { out = await feedbackPage(); }
+    else if (a === "inbox" && adm) { out = /^\d+$/.test(b) ? await inboxItem(b) : await inboxPage(b || ""); }
     else if (a === "review" && adm) { tab = "review"; out = !b || b === "graded" || b === "redo" ? await reviewTab(b || "pending", Number(c || 0)) : await reviewOne(b); if (b && !["graded", "redo"].includes(b)) tab = null; }
     else if (a === "stats" && adm) { tab = "stats"; out = await statsPage(b || "home"); }
     else if (a === "more" && adm) { tab = "more"; out = await morePage(); }
@@ -562,8 +693,15 @@ document.addEventListener("click", async (e) => {
   const act = el.dataset.action;
   try {
     if (act === "pick") document.getElementById("file").click();
+    else if (act === "delfile") { if (await confirmBox("Fayl o'chirilsinmi?")) { const tid = location.hash.split("/")[2]; await api(`/tasks/${tid}/files/${el.dataset.id}/delete`, { method: "POST" }); notify("success"); route(); } }
+    else if (act === "unpick") { picked.splice(+el.dataset.id, 1); refreshPicked(); }
     else if (act === "close") { if (await confirmBox("Vazifani yopasizmi? O'quvchilar uni endi topshira olmaydi.")) { await api(`/tasks/${el.dataset.id}/close`, { method: "POST" }); toast("🔒 Vazifa yopildi"); location.hash = "#/"; } }
     else if (act === "del") { if (await confirmBox("Vazifa butunlay o'chirilsinmi? Bu qaytarilmaydi.")) { await api(`/tasks/${el.dataset.id}/delete`, { method: "POST" }); notify("success"); toast("🗑 O'chirildi"); location.hash = "#/"; } }
+    else if (act === "setcls") { await api(`/students/${el.dataset.id}/class`, { method: "POST", body: { class_id: +el.dataset.cls } }); notify("success"); toast("✅ Sinf o'zgartirildi"); location.replace("#/students"); }
+    else if (act === "delcls") { if (await confirmBox("Sinf o'chirilsinmi? O'quvchilar sinfsiz bo'lib qoladi.")) { await api(`/classes/${el.dataset.id}/delete`, { method: "POST" }); notify("success"); toast("🗑 O'chirildi"); location.replace("#/classes"); } }
+    else if (act === "addteacher") { const v = document.getElementById("tch").value.trim(); if (!v) return; const r = await api("/teachers", { method: "POST", body: { who: v } }); notify("success"); toast(`✅ ${r.name} o'qituvchi qilindi`); route(); }
+    else if (act === "rmteacher") { if (await confirmBox("O'qituvchi huquqi olib tashlansinmi?")) { await api(`/teachers/${el.dataset.id}/delete`, { method: "POST" }); notify("success"); route(); } }
+    else if (act === "fbdone") { await api(`/inbox/${el.dataset.id}/reply`, { method: "POST", body: { text: "" } }); notify("success"); toast("✅ Belgilandi"); location.replace("#/inbox"); }
     else if (act === "journal") { toast("Tayyorlanmoqda…"); await api("/journal", { method: "POST" }); notify("success"); toast("📒 Jurnal Telegram chatiga yuborildi"); }
     else if (act === "dl") { toast("Yuklanmoqda…"); const url = await fileUrl(el.dataset.id); const a = document.createElement("a"); a.href = url; a.download = "fayl"; document.body.appendChild(a); a.click(); a.remove(); }
     else if (act === "backup") { if (await confirmBox("Zahira nusxa kanalga va sizga yuborilsinmi?")) { toast("Yuborilmoqda…"); const r = await api("/backup", { method: "POST" }); notify("success"); toast(r.channel ? "✅ Kanalga va sizga yuborildi" : "Sizga yuborildi (kanal ulanmagan)"); } }

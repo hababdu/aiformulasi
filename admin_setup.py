@@ -313,3 +313,40 @@ async def send_journal(bot: Bot, chat_id: int) -> None:
     data = await asyncio.to_thread(journal.build)
     name = f"jurnal_{datetime.now().strftime('%Y-%m-%d')}.xlsx"
     await bot.send_document(chat_id, BufferedInputFile(data, filename=name), caption="📒 Excel jurnal: o'quvchilar × vazifalar")
+
+
+# ======================= O'qituvchilar (faqat ega) =======================
+def _owner_only(message: Message) -> bool:
+    return cfg.is_owner(message.from_user.id)
+
+
+@router.message(Command("teachers"), _owner_only)
+async def cmd_teachers(message: Message):
+    rows = db.list_teachers()
+    out = ["👨‍🏫 O'qituvchilar", "", "Egalar: " + ", ".join(str(i) for i in sorted(cfg.OWNER_IDS))]
+    out += [f"• {t['name'] or '—'} ({t['id']})" for t in rows] or ["Qo'shimcha o'qituvchi yo'q."]
+    out += ["", "Qo'shish: /addteacher @username yoki ID", "O'chirish: /removeteacher ID"]
+    await message.answer("\n".join(out))
+
+
+@router.message(Command("addteacher"), _owner_only)
+async def cmd_addteacher(message: Message, command: CommandObject, bot: Bot):
+    if not command.args:
+        await message.answer("Foydalanuvchi @username yoki ID sini yozing: /addteacher @username")
+        return
+    st, name = await service.add_teacher(bot, command.args)
+    await message.answer({
+        "ok": f"✅ {name} o'qituvchi qilindi.",
+        "notfound": "Bunday foydalanuvchi topilmadi. U avval botga /start bosishi kerak.",
+        "owner": "Bu foydalanuvchi allaqachon ega.",
+    }[st])
+
+
+@router.message(Command("removeteacher"), _owner_only)
+async def cmd_removeteacher(message: Message, command: CommandObject, bot: Bot):
+    try:
+        uid = int((command.args or "").strip())
+    except ValueError:
+        await message.answer("O'qituvchi ID sini yozing: /removeteacher 123456")
+        return
+    await message.answer("✅ O'qituvchi huquqi olib tashlandi." if await service.remove_teacher(bot, uid) else "Bunday o'qituvchi topilmadi.")

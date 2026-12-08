@@ -16,7 +16,21 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x}
+# Egalar: muhit o'zgaruvchisidagi ADMIN_IDS. Ular o'qituvchi qo'sha/o'chira oladi va sozlamalarni boshqaradi.
+OWNER_IDS = frozenset(int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x)
+# Hamma o'qituvchilar (egalar + bazadagi qo'shimcha o'qituvchilar). Bu o'zgaruvchan to'plam: boshqa modullar
+# bir xil obyektga murojaat qiladi, shuning uchun uni faqat joyida (set_teachers orqali) o'zgartiramiz.
+ADMIN_IDS = set(OWNER_IDS)
+
+
+def set_teachers(extra) -> None:
+    ADMIN_IDS.clear()
+    ADMIN_IDS.update(OWNER_IDS)
+    ADMIN_IDS.update(int(x) for x in extra)
+
+
+def is_owner(user_id: int) -> bool:
+    return user_id in OWNER_IDS
 
 # Bot ishlayotganda o'zgarishi mumkin (admin ulaganda)
 channel_id: int = int(os.getenv("STORAGE_CHANNEL_ID", "0") or 0)
@@ -35,7 +49,7 @@ async def load(bot) -> None:
     global channel_id, group_id
     if channel_id and group_id:
         return
-    for aid in ADMIN_IDS:
+    for aid in OWNER_IDS:
         try:
             pm = (await bot.get_chat(aid)).pinned_message
         except Exception:
@@ -56,7 +70,7 @@ async def load(bot) -> None:
 async def save(bot) -> None:
     """Joriy kanal/guruh ID larini har bir adminning chatida pin qilib saqlaydi."""
     text = TAG + json.dumps({"channel": channel_id, "group": group_id}) + "\n" + NOTE
-    for aid in ADMIN_IDS:
+    for aid in OWNER_IDS:
         try:
             old = (await bot.get_chat(aid)).pinned_message
             msg = await bot.send_message(aid, text, disable_notification=True)
@@ -68,7 +82,7 @@ async def save(bot) -> None:
 
 
 async def notify_admins(bot, text: str) -> None:
-    for aid in ADMIN_IDS:
+    for aid in OWNER_IDS:
         try:
             await bot.send_message(aid, text)
         except Exception:

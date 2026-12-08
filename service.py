@@ -41,10 +41,13 @@ def task_keyboard(task_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def can_submit(t, prev) -> tuple[bool, bool, str]:
-    """O'quvchi shu vazifani hozir topshira oladimi? Qaytaradi: (mumkinmi, kechikkanmi, sabab)."""
+def can_submit(t, prev, class_id=...) -> tuple[bool, bool, str]:
+    """O'quvchi shu vazifani hozir topshira oladimi? Qaytaradi: (mumkinmi, kechikkanmi, sabab).
+    class_id berilsa, vazifa shu sinfga tegishli ekani ham tekshiriladi."""
     if not t or not t["active"]:
         return False, False, "Bu vazifa yopilgan."
+    if class_id is not ... and not db.for_user(t, class_id):
+        return False, False, "Bu vazifa sizning sinfingiz uchun emas."
     if prev and prev["status"] == "pending":
         return False, False, "Ishingiz tekshirilmoqda, kuting."
     if prev and prev["status"] == "graded":
@@ -58,22 +61,134 @@ def can_submit(t, prev) -> tuple[bool, bool, str]:
     return True, False, ""
 
 
-async def _send_many(bot: Bot, ids, text: str, kb=None) -> int:
-    sent = 0
+async def send_file(bot: Bot, chat_id: int, file_id: str, kind: str, caption: str | None = None, **kw):
+    if kind == "photo":
+        return await bot.send_photo(chat_id, file_id, caption=caption, **kw)
+    return await bot.send_document(chat_id, file_id, caption=caption, **kw)
+
+
+async def _deliver(bot: Bot, ids, text: str, kb=None, files=()) -> list[int]:
+    """Matnni (va fayllarni) o'quvchilarga yuboradi. Qaytaradi: xabar yetib borgan foydalanuvchilar."""
+    got = []
     for uid in ids:
         if cfg.is_admin(uid):
             continue
         try:
             await bot.send_message(uid, text, reply_markup=kb)
-            sent += 1
+            got.append(uid)
         except Exception:
-            pass
+            await asyncio.sleep(0.04)
+            continue
+        for f in files:
+            try:
+                await send_file(bot, uid, f["file_id"], f["kind"])
+            except Exception:
+                pass
         await asyncio.sleep(0.04)  # Telegram chegarasidan oshmaslik uchun
-    return sent
+    return got
+
+
+async def _send_many(bot: Bot, ids, text: str, kb=None) -> int:
+    return len(await _deliver(bot, ids, text, kb))
 
 
 QUICK_GOOD = ["Zo'r ish! 👏", "Barakalla!", "Yaxshi, lekin batafsilroq yozing", "Xatolar bor, e'tiborliroq bo'ling", "Yechim to'g'ri ✅"]
 QUICK_REDO = ["Yechimni to'liq ko'rsating", "Rasm aniq emas, qayta yuboring", "Hisoblashda xato bor, tekshiring", "Vazifa shartiga to'liq javob bering", "Muddatga ulgurib qayta topshiring"]
+
+
+async def add_teacher(bot: Bot, who: str) -> tuple[str, str | None]:
+    """ID yoki @username bo'yicha o'qituvchi qo'shadi. Qaytaradi: (ok | notfound | owner, ism)."""
+    u = db.find_user(who)
+    if not u:
+        return "notfound", None
+    if cfg.is_owner(u["id"]):
+        return "owner", u["full_name"]
+    db.add_teacher(u["id"], u["full_name"])
+    db.set_user_class(u["id"], None)
+    cfg.set_teachers(t["id"] for t in db.list_teachers())
+    try:
+        import ui
+        await bot.send_message(u["id"], "👨‍🏫 Sizga o'qituvchi huquqi berildi. Menyu yangilandi.", reply_markup=ui.admin_menu())
+    except Exception:
+        pass
+    return "ok", u["full_name"]
+
+
+async def remove_teacher(bot: Bot, user_id: int) -> bool:
+    if not db.remove_teacher(user_id):
+        return False
+    cfg.set_teachers(t["id"] for t in db.list_teachers())
+    try:
+        import ui
+        await bot.send_message(user_id, "O'qituvchi huquqingiz olib tashlandi.", reply_markup=ui.student_menu())
+    except Exception:
+        pass
+    return True
+
+
+FB_KINDS = {"problem": "🐞 Muammo", "idea": "💡 Taklif"}
+FB_STATUS = {"new": "🆕 Yangi", "seen": "👀 Ko'rildi", "done": "✅ Hal qilindi"}
+
+
+def feedback_receivers(role: str) -> list[int]:
+    """Murojaat kimga boradi: o'quvchiniki – hamma o'qituvchilarga, o'qituvchiniki – egalarga."""
+    return sorted(cfg.ADMIN_IDS if role == "student" else cfg.OWNER_IDS)
+
+
+async def send_feedback(bot: Bot, user_id: int, kind: str, text: str, file_id: str | None = None) -> tuple[str, int]:
+    """Murojaatni saqlaydi va qabul qiluvchilarga xabar beradi. Qaytaradi: (holat, id).
+    holat: ok | empty | too_long | bad_kind | limit"""
+    text = (text or "").strip()
+    if kind not in FB_KINDS:
+        return "bad_kind", 0
+    if not text:
+        return "empty", 0
+    if len(text) > 3000:
+        return "too_long", 0
+    if db.recent_feedback_count(user_id) >= 5:
+        return "limit", 0
+    role = "teacher" if cfg.is_admin(user_id) else "student"
+    fid = db.add_feedback(user_id, role, kind, text, file_id)
+    u = db.get_feedback(fid)
+    who = u["full_name"] or str(user_id)
+    head = f"💬 Yangi murojaat #{fid}\n{FB_KINDS[kind]} · {'👨‍🏫 o‘qituvchi' if role == 'teacher' else '🎓 o‘quvchi'}: {who}"
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="↩️ Javob berish", callback_data=f"fb:reply:{fid}"),
+        InlineKeyboardButton(text="✅ Hal qilindi", callback_data=f"fb:done:{fid}"),
+    ]])
+    for rid in feedback_receivers(role):
+        if rid == user_id:
+            continue
+        try:
+            if file_id:
+                await bot.send_photo(rid, file_id, caption=f"{head}\n\n{text}"[:1000], reply_markup=kb)
+            else:
+                await bot.send_message(rid, f"{head}\n\n{text}", reply_markup=kb)
+        except Exception:
+            pass
+    return "ok", fid
+
+
+async def answer_feedback(bot: Bot, fid: int, reply: str | None, done: bool = True) -> str:
+    """Murojaatga javob beradi (yozgan odamga yuboriladi) yoki holatini o'zgartiradi. Qaytaradi: ok | missing | empty."""
+    f = db.get_feedback(fid)
+    if not f:
+        return "missing"
+    reply = (reply or "").strip()
+    if reply:
+        db.set_feedback(fid, "done" if done else "seen", reply)
+        try:
+            await bot.send_message(
+                f["user_id"],
+                f"💬 Murojaatingizga javob ({FB_KINDS.get(f['kind'], '')} #{fid})\n\nSiz yozgansiz:\n«{f['text'][:300]}»\n\n↩️ Javob: {reply}",
+            )
+        except Exception:
+            pass
+        return "ok"
+    if not done:
+        return "empty"
+    db.set_feedback(fid, "done")
+    return "ok"
 
 
 async def send_announcement(bot: Bot, text: str) -> tuple[int, int]:
@@ -83,23 +198,28 @@ async def send_announcement(bot: Bot, text: str) -> tuple[int, int]:
 
 
 async def create_task(bot: Bot, title: str, description: str, deadline: str | None,
-                      late_mode: str = "mark", late_penalty: int = 0) -> tuple[int, int]:
+                      late_mode: str = "mark", late_penalty: int = 0, files=None, class_id: int | None = None) -> tuple[int, int]:
     """Vazifa yaratadi, arxivga yozadi va o'quvchilarga yuboradi. (vazifa id, yuborilganlar soni)."""
     shown, at = dl.parse(deadline)
     late_mode = late_mode if late_mode in ("mark", "block") else "mark"
     late_penalty = max(0, min(int(late_penalty or 0), 5))
-    task_id = db.add_task(title, description, shown, at, late_mode, late_penalty)
+    class_id = class_id if db.get_class(class_id) else None
+    task_id = db.add_task(title, description, shown, at, late_mode, late_penalty, class_id)
     archive.fire(archive.log_task(bot, task_id))
     t = db.get_task(task_id)
     text = f"📢 Yangi vazifa!\n\n{title}\n\n{description}"
     if shown:
         text += f"\n\n⏰ Muddat: {shown}" + late_note(t)
-    sent = await _send_many(bot, db.broadcast_ids(bool(cfg.group_id)), text, task_keyboard(task_id))
+    if files:
+        db.add_files("task", task_id, files)
+        text += f"\n\n📎 Biriktirilgan fayllar: {len(files)} ta"
+    rows = db.get_files("task", task_id)
+    sent = len(await _deliver(bot, db.broadcast_ids(bool(cfg.group_id), class_id), text, task_keyboard(task_id), rows))
     return task_id, sent
 
 
 async def update_task(bot: Bot, task_id: int, title: str, description: str, deadline: str | None,
-                      late_mode: str, late_penalty: int, notify: bool) -> tuple[str, int]:
+                      late_mode: str, late_penalty: int, notify: bool, class_id=...) -> tuple[str, int]:
     """Vazifani tahrirlaydi. Muddat o'zgargan bo'lsa, topshirmagan o'quvchilarga xabar yuboradi (notify bo'lsa)."""
     old = db.get_task(task_id)
     if not old:
@@ -108,12 +228,19 @@ async def update_task(bot: Bot, task_id: int, title: str, description: str, dead
     late_mode = late_mode if late_mode in ("mark", "block") else "mark"
     late_penalty = max(0, min(int(late_penalty or 0), 5))
     changed = at != old["deadline_at"] or shown != old["deadline"]
-    db.update_task(task_id, title, description, shown, at, late_mode, late_penalty, reset_reminders=changed)
+    if class_id is not ... and not db.get_class(class_id):
+        class_id = None
+    class_changed = class_id is not ... and (class_id or None) != (old["class_id"] or None)
+    db.update_task(task_id, title, description, shown, at, late_mode, late_penalty, reset_reminders=changed, class_id=class_id)
     notified = 0
+    t = db.get_task(task_id)
+    if notify and class_changed:  # yangi auditoriyaga vazifa to'liq yuboriladi
+        text = f"📢 Yangi vazifa!\n\n{title}\n\n{description}" + (f"\n\n⏰ Muddat: {shown}" + late_note(t) if shown else "")
+        ids = db.users_needing_task(task_id, db.broadcast_ids(bool(cfg.group_id), t["class_id"]))
+        return "ok", len(await _deliver(bot, ids, text, task_keyboard(task_id), db.get_files("task", task_id)))
     if notify and changed:
-        t = db.get_task(task_id)
         text = f"📝 «{title}» vazifasi yangilandi.\n" + (f"⏰ Yangi muddat: {shown}" + late_note(t) if shown else "⏰ Muddat olib tashlandi.")
-        ids = db.users_needing_task(task_id, db.broadcast_ids(bool(cfg.group_id)))
+        ids = db.users_needing_task(task_id, db.broadcast_ids(bool(cfg.group_id), t["class_id"]))
         notified = await _send_many(bot, ids, text, task_keyboard(task_id))
     return "ok", notified
 

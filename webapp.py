@@ -108,7 +108,8 @@ def sub_json(s, full: bool = False) -> dict:
         "type": s["content_type"], "created_at": s["created_at"], "late": bool(s["late"]) if "late" in s.keys() else False,
     }
     if full:
-        d.update(text=s["text"], has_file=bool(s["file_id"]))
+        fl = db.get_files("sub", s["id"])
+        d.update(text=s["text"], has_file=bool(fl), files=[{"i": i, "type": f["kind"], "name": f["name"]} for i, f in enumerate(fl)])
     return d
 
 
@@ -117,6 +118,8 @@ async def api_me(request):
     return web.json_response({
         "id": request["uid"], "name": request["name"], "admin": request["admin"],
         "channel": bool(cfg.channel_id), "group": bool(cfg.group_id),
+        "owner": cfg.is_owner(request["uid"]),
+        "feedback_new": await asyncio.to_thread(db.inbox_new_count, cfg.is_owner(request["uid"])) if request["admin"] else 0,
         "quick": {"good": service.QUICK_GOOD, "redo": service.QUICK_REDO} if request["admin"] else None,
     })
 
@@ -125,15 +128,16 @@ async def api_tasks(request):
     uid, admin = request["uid"], request["admin"]
     if admin:
         snap = await asyncio.to_thread(db.stats_snapshot, cfg.ADMIN_IDS)
-        n = len(snap["students"])
+        classes = {k["id"]: k["name"] for k in await asyncio.to_thread(db.list_classes)}
         items = [
             {"id": t["id"], "title": t["title"], "active": bool(t["active"]), "submitted": t["submitted"],
-             "pending": t["pending"], "redo": t["redo"], "students": n, "avg": t["avg"]}
+             "pending": t["pending"], "redo": t["redo"], "students": t["audience"], "avg": t["avg"],
+             "class_id": t["class_id"], "class_name": classes.get(t["class_id"])}
             for t in snap["tasks"]
         ]
         return web.json_response({"tasks": items})
     items = []
-    for t in await asyncio.to_thread(db.active_tasks):
+    for t in await asyncio.to_thread(db.active_tasks, await asyncio.to_thread(db.user_class, uid)):
         mine = await asyncio.to_thread(db.get_user_submission, t["id"], uid)
         items.append({
             "id": t["id"], "title": t["title"], "deadline": t["deadline"],
@@ -145,15 +149,17 @@ async def api_tasks(request):
 
 async def api_task(request):
     t = await asyncio.to_thread(db.get_task, int(request.match_info["id"]))
-    if not t:
+    if not t or (not request["admin"] and not db.for_user(t, await asyncio.to_thread(db.user_class, request["uid"]))):
         return _err(404, "Vazifa topilmadi")
-    out = {"id": t["id"], "title": t["title"], "description": t["description"],
+    out = {"id": t["id"], "title": t["title"], "description": t["description"], "class_id": t["class_id"],
+           "class_name": (db.get_class(t["class_id"]) or {"name": None})["name"] if t["class_id"] else None,
            "deadline": t["deadline"], "active": bool(t["active"]),
            "overdue": dl.is_overdue(t["deadline_at"]), "late_mode": t["late_mode"], "late_penalty": t["late_penalty"],
-           "deadline_parsed": bool(t["deadline_at"]), "deadline_input": dl.to_input(t["deadline_at"])}
+           "deadline_parsed": bool(t["deadline_at"]), "deadline_input": dl.to_input(t["deadline_at"]),
+           "files": [{"id": f["id"], "type": f["kind"], "name": f["name"]} for f in await asyncio.to_thread(db.get_files, "task", t["id"])]}
     if not request["admin"]:
         prev0 = await asyncio.to_thread(db.get_user_submission, t["id"], request["uid"])
-        ok0, _late0, why0 = service.can_submit(t, prev0)
+        ok0, _late0, why0 = service.can_submit(t, prev0, await asyncio.to_thread(db.user_class, request["uid"]))
         out["can_submit"], out["why"] = ok0, why0
     if request["admin"]:
         rows = await asyncio.to_thread(db.task_submissions, t["id"])
@@ -177,11 +183,27 @@ async def api_submission(request):
 
 async def api_file(request):
     s = await asyncio.to_thread(db.get_submission, int(request.match_info["id"]))
-    if not s or not s["file_id"] or (not request["admin"] and s["user_id"] != request["uid"]):
+    if not s or (not request["admin"] and s["user_id"] != request["uid"]):
         return _err(404, "Fayl topilmadi")
+    fl = await asyncio.to_thread(db.get_files, "sub", s["id"])
+    try:
+        row = fl[int(request.query.get("i", 0))]
+    except (ValueError, IndexError):
+        return _err(404, "Fayl topilmadi")
+    return await _serve_file(request, row["file_id"])
+
+
+async def api_task_file(request):
+    row = await asyncio.to_thread(db.get_file_row, int(request.match_info["id"]))
+    if not row or row["owner"] != "task":
+        return _err(404, "Fayl topilmadi")
+    return await _serve_file(request, row["file_id"])
+
+
+async def _serve_file(request, file_id: str):
     bot: Bot = request.app["bot"]
     try:
-        f = await bot.get_file(s["file_id"])
+        f = await bot.get_file(file_id)
         buf = io.BytesIO()
         await bot.download_file(f.file_path, destination=buf)
     except Exception:
@@ -196,7 +218,7 @@ async def api_file(request):
 # ---------- o'quvchi ----------
 async def _upload_for_file_id(bot: Bot, data: bytes, filename: str, mime: str) -> tuple[str, str]:
     """Faylni yopiq kanalga (bo'lmasa o'qituvchiga, ovozsiz) yuklab, Telegram file_id va turini oladi."""
-    targets = [cfg.channel_id] if cfg.channel_id else list(cfg.ADMIN_IDS)
+    targets = [cfg.channel_id] if cfg.channel_id else list(cfg.OWNER_IDS)
     last = None
     for chat in targets:
         try:
@@ -211,17 +233,17 @@ async def _upload_for_file_id(bot: Bot, data: bytes, filename: str, mime: str) -
     raise RuntimeError(f"fayl yuklanmadi: {last}")
 
 
-async def api_submit(request):
-    if request["admin"]:
-        return _err(403, "O'qituvchi vazifa topshira olmaydi")
-    fields, file = {}, None
-    if not request.content_type.startswith("multipart/"):  # faqat matn maydonlari (urlencoded)
+MAX_FILES = 5
+
+
+async def _read_form(request):
+    """multipart/urlencoded so'rovni o'qiydi. Qaytaradi: (maydonlar, [(bayt, nom, mime)]) yoki (None, javob)."""
+    fields, files = {}, []
+    if not request.content_type.startswith("multipart/"):
         form = await request.post()
-        fields = {k: str(v)[: MAX_TEXT + 1] for k, v in form.items()}
-        reader = None
-    else:
-        reader = await request.multipart()
-    while reader is not None:
+        return {k: str(v)[: MAX_TEXT + 1] for k, v in form.items()}, files
+    reader = await request.multipart()
+    while True:
         part = await reader.next()
         if part is None:
             break
@@ -233,10 +255,31 @@ async def api_submit(request):
                     break
                 buf += chunk
                 if len(buf) > MAX_FILE:
-                    return _err(413, "Fayl 15 MB dan katta bo'lmasligi kerak")
-            file = (bytes(buf), part.filename, part.headers.get("Content-Type", "application/octet-stream"))
+                    return None, _err(413, "Har bir fayl 15 MB dan katta bo'lmasligi kerak")
+            if len(files) >= MAX_FILES:
+                return None, _err(400, f"Ko'pi bilan {MAX_FILES} ta fayl biriktirish mumkin")
+            files.append((bytes(buf), part.filename, part.headers.get("Content-Type", "application/octet-stream")))
         else:
             fields[part.name] = (await part.text())[: MAX_TEXT + 1]
+    return fields, files
+
+
+async def _upload_all(bot, files):
+    """Fayllarni Telegram'ga yuklab, [(file_id, kind, nom)] qaytaradi."""
+    out = []
+    for data, name, mime in files:
+        fid, kind = await _upload_for_file_id(bot, data, name, mime)
+        out.append((fid, kind, name))
+    return out
+
+
+async def api_submit(request):
+    if request["admin"]:
+        return _err(403, "O'qituvchi vazifa topshira olmaydi")
+    fields, files = await _read_form(request)
+    if fields is None:
+        return files
+    file = files[0] if files else None
     try:
         task_id = int(fields.get("task_id", ""))
     except ValueError:
@@ -249,17 +292,18 @@ async def api_submit(request):
     uid = request["uid"]
     t = await asyncio.to_thread(db.get_task, task_id)
     prev = await asyncio.to_thread(db.get_user_submission, task_id, uid)
-    ok, late, why = service.can_submit(t, prev)
+    ok, late, why = service.can_submit(t, prev, await asyncio.to_thread(db.user_class, uid))
     if not ok:
         return _err(409, why.rstrip("."))
-    ctype, file_id = "text", None
-    if file:
+    ctype, file_id, up = "text", None, []
+    if files:
         try:
-            file_id, ctype = await _upload_for_file_id(request.app["bot"], *file)
+            up = await _upload_all(request.app["bot"], files)
+            file_id, ctype = up[0][0], up[0][1]
         except Exception:
             logging.exception("Fayl yuklash xatosi")
             return _err(503, "Faylni saqlab bo'lmadi. Matn bilan yuboring yoki keyinroq urinib ko'ring")
-    sub_id = await asyncio.to_thread(db.add_submission, task_id, uid, ctype, text or None, file_id, late)
+    sub_id = await asyncio.to_thread(db.add_submission, task_id, uid, ctype, text or None, file_id, late, up or None)
     archive.fire(archive.log_submission(request.app["bot"], sub_id))
     return web.json_response({"ok": True, "id": sub_id, "late": late})
 
@@ -306,7 +350,17 @@ async def api_ranking(request):
 # ---------- o'qituvchi ----------
 @admin_only
 async def api_create_task(request):
-    d = await body(request)
+    files = []
+    if request.content_type.startswith("multipart/"):
+        fields, files = await _read_form(request)
+        if fields is None:
+            return files
+        try:
+            d = json.loads(fields.get("data") or "{}")
+        except ValueError:
+            return _err(400, "So'rov noto'g'ri")
+    else:
+        d = await body(request)
     title, desc = (d.get("title") or "").strip(), (d.get("description") or "").strip()
     deadline = (d.get("deadline") or "").strip() or None
     if not title or not desc:
@@ -315,10 +369,53 @@ async def api_create_task(request):
         return _err(400, "Matn juda uzun")
     if deadline and dl.parse(deadline)[1] is None:
         return _err(400, "Muddat sanasi noto'g'ri. Format: 25.12.2026 18:00")
+    try:
+        up = await _upload_all(request.app["bot"], files) if files else None
+    except Exception:
+        logging.exception("Vazifa faylini yuklash xatosi")
+        return _err(503, "Faylni saqlab bo'lmadi. Keyinroq urinib ko'ring")
     task_id, sent = await service.create_task(
-        request.app["bot"], title, desc, deadline, d.get("late_mode", "mark"), d.get("late_penalty", 0)
+        request.app["bot"], title, desc, deadline, d.get("late_mode", "mark"), d.get("late_penalty", 0), up,
+        _class_id(d),
     )
     return web.json_response({"ok": True, "id": task_id, "sent": sent})
+
+
+@admin_only
+async def api_task_files_add(request):
+    tid = int(request.match_info["id"])
+    if not await asyncio.to_thread(db.get_task, tid):
+        return _err(404, "Vazifa topilmadi")
+    _, files = await _read_form(request)
+    if _ is None:
+        return files
+    if not files:
+        return _err(400, "Fayl tanlanmagan")
+    have = len(await asyncio.to_thread(db.get_files, "task", tid))
+    if have + len(files) > MAX_FILES:
+        return _err(400, f"Vazifaga ko'pi bilan {MAX_FILES} ta fayl biriktirish mumkin")
+    try:
+        up = await _upload_all(request.app["bot"], files)
+    except Exception:
+        return _err(503, "Faylni saqlab bo'lmadi")
+    await asyncio.to_thread(db.add_files, "task", tid, up)
+    return web.json_response({"ok": True})
+
+
+@admin_only
+async def api_task_file_delete(request):
+    row = await asyncio.to_thread(db.get_file_row, int(request.match_info["fid"]))
+    if not row or row["owner"] != "task" or row["owner_id"] != int(request.match_info["id"]):
+        return _err(404, "Fayl topilmadi")
+    await asyncio.to_thread(db.delete_file, row["id"])
+    return web.json_response({"ok": True})
+
+
+def _class_id(d: dict):
+    try:
+        return int(d.get("class_id")) or None
+    except (TypeError, ValueError):
+        return None
 
 
 @admin_only
@@ -334,7 +431,7 @@ async def api_update_task(request):
         return _err(400, "Muddat sanasi noto'g'ri. Format: 25.12.2026 18:00")
     status, notified = await service.update_task(
         request.app["bot"], int(request.match_info["id"]), title, desc, deadline,
-        d.get("late_mode", "mark"), d.get("late_penalty", 0), bool(d.get("notify", True)),
+        d.get("late_mode", "mark"), d.get("late_penalty", 0), bool(d.get("notify", True)), _class_id(d),
     )
     return web.json_response({"ok": True, "notified": notified}) if status == "ok" else _err(404, "Vazifa topilmadi")
 
@@ -438,7 +535,7 @@ async def api_stats(request):
 
 @admin_only
 async def api_students(request):
-    rows = await asyncio.to_thread(db.group_members)
+    rows = await asyncio.to_thread(db.all_students, cfg.ADMIN_IDS)
     total = None
     if cfg.group_id:
         try:
@@ -447,8 +544,143 @@ async def api_students(request):
             pass
     return web.json_response({
         "group": bool(cfg.group_id), "total": total,
-        "items": [{"name": r["full_name"], "username": r["username"], "started": bool(r["started"])} for r in rows],
+        "items": [{"id": r["id"], "name": r["full_name"], "username": r["username"], "started": bool(r["started"]),
+                   "in_group": bool(r["in_group"]), "class_id": r["class_id"], "class_name": r["class_name"]} for r in rows],
+        "classes": await asyncio.to_thread(db.list_classes),
     })
+
+
+@admin_only
+async def api_classes_list(request):
+    return web.json_response({"items": await asyncio.to_thread(db.list_classes)})
+
+
+@admin_only
+async def api_class_save(request):
+    d = await body(request)
+    name = (d.get("name") or "").strip()
+    if not name or len(name) > 40:
+        return _err(400, "Sinf nomini kiriting (40 belgigacha)")
+    cid = request.match_info.get("id")
+    if cid:
+        r = await asyncio.to_thread(db.rename_class, int(cid), name)
+        if r == "missing":
+            return _err(404, "Sinf topilmadi")
+        if r == "exists":
+            return _err(409, "Bunday nomli sinf bor")
+        return web.json_response({"ok": True})
+    new = await asyncio.to_thread(db.add_class, name)
+    return web.json_response({"ok": True, "id": new}) if new else _err(409, "Bunday nomli sinf bor")
+
+
+@admin_only
+async def api_class_delete(request):
+    r = await asyncio.to_thread(db.delete_class, int(request.match_info["id"]))
+    if r == "missing":
+        return _err(404, "Sinf topilmadi")
+    if r == "has_tasks":
+        return _err(409, "Bu sinfga vazifalar berilgan, o'chirib bo'lmaydi")
+    return web.json_response({"ok": True})
+
+
+@admin_only
+async def api_student_class(request):
+    d = await body(request)
+    uid = int(request.match_info["id"])
+    if cfg.is_admin(uid):
+        return _err(400, "O'qituvchini sinfga qo'shib bo'lmaydi")
+    ok = await asyncio.to_thread(db.set_user_class, uid, _class_id(d))
+    return web.json_response({"ok": True}) if ok else _err(404, "O'quvchi yoki sinf topilmadi")
+
+
+async def api_teachers(request):
+    if not cfg.is_owner(request["uid"]):
+        return _err(403, "Faqat bot egasi uchun")
+    rows = await asyncio.to_thread(db.list_teachers)
+    return web.json_response({"owners": sorted(cfg.OWNER_IDS), "items": rows})
+
+
+async def api_teacher_add(request):
+    if not cfg.is_owner(request["uid"]):
+        return _err(403, "Faqat bot egasi uchun")
+    st, name = await service.add_teacher(request.app["bot"], str((await body(request)).get("who") or ""))
+    msgs = {"notfound": "Bunday foydalanuvchi topilmadi. U avval botga /start bosishi kerak.", "owner": "Bu foydalanuvchi allaqachon ega"}
+    return web.json_response({"ok": True, "name": name}) if st == "ok" else _err(400, msgs[st])
+
+
+async def api_teacher_remove(request):
+    if not cfg.is_owner(request["uid"]):
+        return _err(403, "Faqat bot egasi uchun")
+    ok = await service.remove_teacher(request.app["bot"], int(request.match_info["id"]))
+    return web.json_response({"ok": True}) if ok else _err(404, "O'qituvchi topilmadi")
+
+
+def fb_json(f, full: bool = True) -> dict:
+    return {"id": f["id"], "kind": f["kind"], "role": f["role"], "status": f["status"], "text": f["text"],
+            "reply": f["reply"], "created_at": f["created_at"], "has_file": bool(f["file_id"]),
+            "who": f["full_name"] or str(f["user_id"]), "username": f["username"]}
+
+
+async def api_feedback_send(request):
+    d = await body(request)
+    st, fid = await service.send_feedback(request.app["bot"], request["uid"], d.get("kind", ""), d.get("text", ""))
+    msgs = {"empty": "Matn yozing", "too_long": "Matn juda uzun (3000 belgigacha)",
+            "limit": "Bir soatda ko'pi bilan 5 ta murojaat yuborish mumkin", "bad_kind": "Murojaat turini tanlang"}
+    if st != "ok":
+        return _err(429 if st == "limit" else 400, msgs[st])
+    return web.json_response({"ok": True, "id": fid})
+
+
+async def api_feedback_mine(request):
+    rows = await asyncio.to_thread(db.user_feedback, request["uid"], 30)
+    return web.json_response({"items": [fb_json(r) for r in rows]})
+
+
+@admin_only
+async def api_inbox(request):
+    status = request.query.get("status") or None
+    rows = await asyncio.to_thread(db.inbox, cfg.is_owner(request["uid"]), status, 50)
+    return web.json_response({"items": [fb_json(r) for r in rows], "new": await asyncio.to_thread(db.inbox_new_count, cfg.is_owner(request["uid"]))})
+
+
+async def _inbox_item(request):
+    f = await asyncio.to_thread(db.get_feedback, int(request.match_info["id"]))
+    if not f or not (cfg.is_owner(request["uid"]) or f["role"] == "student"):
+        return None
+    return f
+
+
+@admin_only
+async def api_inbox_item(request):
+    f = await _inbox_item(request)
+    if not f:
+        return _err(404, "Murojaat topilmadi")
+    if f["status"] == "new":
+        await asyncio.to_thread(db.set_feedback, f["id"], "seen")
+        f = await asyncio.to_thread(db.get_feedback, f["id"])
+    return web.json_response(fb_json(f))
+
+
+@admin_only
+async def api_inbox_reply(request):
+    f = await _inbox_item(request)
+    if not f:
+        return _err(404, "Murojaat topilmadi")
+    d = await body(request)
+    reply, done = (d.get("text") or "").strip(), bool(d.get("done", True))
+    if len(reply) > 3000:
+        return _err(400, "Javob juda uzun")
+    st = await service.answer_feedback(request.app["bot"], f["id"], reply, done)
+    if st == "empty":
+        return _err(400, "Javob matnini yozing")
+    return web.json_response({"ok": True})
+
+
+async def api_feedback_file(request):
+    f = await asyncio.to_thread(db.get_feedback, int(request.match_info["id"]))
+    if not f or not f["file_id"] or not (f["user_id"] == request["uid"] or (request["admin"] and (cfg.is_owner(request["uid"]) or f["role"] == "student"))):
+        return _err(404, "Fayl topilmadi")
+    return await _serve_file(request, f["file_id"])
 
 
 @admin_only
@@ -548,7 +780,24 @@ def setup(app: web.Application, bot: Bot) -> None:
     r.add_post("/api/tasks/{id:\\d+}/update", api_update_task)
     r.add_post("/api/tasks/{id:\\d+}/delete", api_delete_task)
     r.add_post("/api/review/change", api_change_review)
+    r.add_get("/api/classes", api_classes_list)
+    r.add_post("/api/classes", api_class_save)
+    r.add_post("/api/classes/{id:\\d+}", api_class_save)
+    r.add_post("/api/classes/{id:\\d+}/delete", api_class_delete)
+    r.add_post("/api/students/{id:\\d+}/class", api_student_class)
+    r.add_get("/api/teachers", api_teachers)
+    r.add_post("/api/teachers", api_teacher_add)
+    r.add_post("/api/teachers/{id:\\d+}/delete", api_teacher_remove)
     r.add_post("/api/announce", api_announce)
+    r.add_post("/api/feedback", api_feedback_send)
+    r.add_get("/api/feedback/mine", api_feedback_mine)
+    r.add_get("/api/feedback/{id:\\d+}/file", api_feedback_file)
+    r.add_get("/api/inbox", api_inbox)
+    r.add_get("/api/inbox/{id:\\d+}", api_inbox_item)
+    r.add_post("/api/inbox/{id:\\d+}/reply", api_inbox_reply)
+    r.add_get("/api/taskfile/{id:\\d+}", api_task_file)
+    r.add_post("/api/tasks/{id:\\d+}/files", api_task_files_add)
+    r.add_post("/api/tasks/{id:\\d+}/files/{fid:\\d+}/delete", api_task_file_delete)
     r.add_get("/api/announcements", api_announcements)
     r.add_post("/api/journal", api_journal)
     r.add_get("/api/submissions/{id:\\d+}", api_submission)

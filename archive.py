@@ -81,6 +81,14 @@ async def log_submission(bot: Bot, sub_id: int) -> None:
         )
     else:
         await log_text(bot, header + "\n" + body)
+    for f in db.get_files("sub", sub_id)[1:]:  # qo'shimcha fayllar
+        try:
+            if f["kind"] == "photo":
+                await bot.send_photo(cfg.channel_id, f["file_id"], caption=f"📎 #{sub_id} qo'shimcha fayl", disable_notification=True)
+            else:
+                await bot.send_document(cfg.channel_id, f["file_id"], caption=f"📎 #{sub_id} qo'shimcha fayl", disable_notification=True)
+        except Exception:
+            pass
 
 
 async def log_review(bot: Bot, sub_id: int) -> None:

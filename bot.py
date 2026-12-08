@@ -22,6 +22,7 @@ from dotenv import load_dotenv
 
 import admin_setup
 import archive
+import feedback
 import config as cfg
 import db
 import keepalive
@@ -63,6 +64,7 @@ class NewTask(StatesGroup):
     title = State()
     description = State()
     deadline = State()
+    audience = State()
 
 
 class Submit(StatesGroup):
@@ -210,17 +212,39 @@ async def newtask_deadline(message: Message, state: FSMContext, bot: Bot):
     await finish_newtask(bot, message.chat.id, state, deadline)
 
 
+@router.callback_query(F.data.startswith("aud:"), NewTask.audience)
+async def newtask_audience(cb: CallbackQuery, state: FSMContext, bot: Bot):
+    await cb.answer()
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    data = await state.get_data()
+    await finish_newtask(bot, cb.message.chat.id, state, data.get("deadline"), int(cb.data.split(":")[1]))
+
+
 @router.callback_query(F.data == "skip", NewTask.deadline)
 async def newtask_deadline_skip(cb: CallbackQuery, state: FSMContext, bot: Bot):
     await cb.answer()
     await finish_newtask(bot, cb.message.chat.id, state, None)
 
 
-async def finish_newtask(bot: Bot, chat_id: int, state: FSMContext, deadline: str | None):
+async def finish_newtask(bot: Bot, chat_id: int, state: FSMContext, deadline: str | None, class_id: int | None = None):
+    classes = db.list_classes()
+    if classes and class_id is None and (await state.get_state()) != NewTask.audience.state:
+        # sinflar bor: vazifa kimga ekanini so'raymiz
+        await state.update_data(deadline=deadline)
+        await state.set_state(NewTask.audience)
+        rows = [[InlineKeyboardButton(text="👥 Hamma o'quvchilarga", callback_data="aud:0")]] + [
+            [InlineKeyboardButton(text=f"🎓 {k['name']} ({k['students']} ta)", callback_data=f"aud:{k['id']}")] for k in classes
+        ] + [[InlineKeyboardButton(text="❌ Bekor qilish", callback_data="cancel")]]
+        await bot.send_message(chat_id, "Vazifa kimga beriladi?", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        return
     data = await state.get_data()
     await state.clear()
     await bot.send_message(chat_id, "Vazifa yaratilmoqda, o'quvchilarga yuborilmoqda...")
-    task_id, sent = await service.create_task(bot, data["title"], data["description"], deadline)
+    deadline = data.get("deadline", deadline) if class_id is not None else deadline
+    task_id, sent = await service.create_task(bot, data["title"], data["description"], deadline, class_id=class_id or None)
     note = ""
     if deadline and dl.parse(deadline)[1] is None:
         note = ("\n⚠️ Muddat sana sifatida o'qilmadi, shuning uchun eslatma va kechikish nazorati ishlamaydi. "
@@ -303,6 +327,12 @@ async def send_submission(bot: Bot, chat_id: int, sub_id: int, left: int = 0):
         header += f"📥 Navbatda yana {left} ta\n"
     body = s["text"] or ""
     kb = review_keyboard(s["id"])
+    extras = db.get_files("sub", s["id"])[1:]
+    for i, f in enumerate(extras, 2):  # qo'shimcha fayllar baho tugmalaridan oldin
+        try:
+            await service.send_file(bot, chat_id, f["file_id"], f["kind"], caption=f"📎 #{s['id']} · {i}-fayl")
+        except Exception:
+            pass
     if s["content_type"] == "photo":
         await bot.send_photo(chat_id, s["file_id"], caption=(header + body)[:1024], reply_markup=kb)
     elif s["content_type"] == "document":
@@ -438,7 +468,7 @@ async def finish_review(bot: Bot, chat_id: int, state: FSMContext, comment: str 
 @router.message(F.text == BTN_TASKS)
 async def student_tasks(message: Message, state: FSMContext):
     await state.clear()
-    tasks = db.active_tasks()
+    tasks = db.active_tasks(db.user_class(message.from_user.id))
     if not tasks:
         await message.answer("Hozircha faol vazifalar yo'q.")
         return
@@ -454,7 +484,7 @@ async def student_tasks(message: Message, state: FSMContext):
 @router.callback_query(F.data.startswith("task:"))
 async def show_task(cb: CallbackQuery):
     t = db.get_task(int(cb.data.split(":")[1]))
-    if not t:
+    if not t or (not is_admin(cb.from_user.id) and not db.for_user(t, db.user_class(cb.from_user.id))):
         await cb.answer("Vazifa topilmadi", show_alert=True)
         return
     text = f"{t['title']}\n\n{t['description']}"
@@ -475,7 +505,7 @@ async def start_submit(cb: CallbackQuery, state: FSMContext):
     task_id = int(cb.data.split(":")[1])
     t = db.get_task(task_id)
     prev = db.get_user_submission(task_id, cb.from_user.id)
-    ok, late, why = service.can_submit(t, prev)
+    ok, late, why = service.can_submit(t, prev, db.user_class(cb.from_user.id))
     if not ok:
         await cb.answer(why, show_alert=True)
         return
@@ -507,30 +537,50 @@ async def cancel_cb(cb: CallbackQuery, state: FSMContext):
         pass
 
 
+MAX_FILES = 5
+_ALBUMS: dict = {}
+
+
 @router.message(Submit.waiting, (F.text & NOT_MENU) | F.photo | F.document)
 async def receive_submission(message: Message, state: FSMContext, bot: Bot):
     data = await state.get_data()
     task_id = data["task_id"]
 
     if message.photo:
-        ctype, file_id, text = "photo", message.photo[-1].file_id, message.caption
+        ctype, file_id, text, fname = "photo", message.photo[-1].file_id, message.caption, None
     elif message.document:
-        ctype, file_id, text = "document", message.document.file_id, message.caption
+        ctype, file_id, text, fname = "document", message.document.file_id, message.caption, message.document.file_name
     else:
-        ctype, file_id, text = "text", None, message.text
+        ctype, file_id, text, fname = "text", None, message.text, None
+    files = [(file_id, ctype, fname)] if file_id else []
+
+    if message.media_group_id and file_id:  # albom: bir nechta rasm/fayl bitta topshiriq bo'ladi
+        key = (message.from_user.id, message.media_group_id)
+        item = (message.message_id, files[0])
+        if key in _ALBUMS:
+            a = _ALBUMS[key]
+            a["files"].append(item)
+            a["text"] = a["text"] or text
+            return
+        _ALBUMS[key] = {"files": [item], "text": text}
+        await asyncio.sleep(1.5)  # albomning qolgan qismlari kelishini kutamiz
+        a = _ALBUMS.pop(key)
+        files = [f for _, f in sorted(a["files"], key=lambda x: x[0])][:MAX_FILES]  # xabarlar tartibida
+        text = a["text"]
+        ctype, file_id = files[0][1], files[0][0]
 
     u = message.from_user
     db.upsert_user(u.id, u.full_name, u.username, started=True)
-    ok, late, why = service.can_submit(db.get_task(task_id), db.get_user_submission(task_id, u.id))
+    ok, late, why = service.can_submit(db.get_task(task_id), db.get_user_submission(task_id, u.id), db.user_class(u.id))
     if not ok:  # javob yozayotganda muddat tugab qolgan bo'lishi mumkin
         await state.clear()
         await message.answer(why)
         return
-    sub_id = db.add_submission(task_id, u.id, ctype, text, file_id, late)
+    sub_id = db.add_submission(task_id, u.id, ctype, text, file_id, late, files)
     archive.fire(archive.log_submission(bot, sub_id))
     await state.clear()
     await message.answer(
-        "✅ Vazifa qabul qilindi" + (" (kechikkan deb belgilandi)" if late else "") + ". O'qituvchi tekshirgach xabar beraman."
+        "✅ Vazifa qabul qilindi" + (f" ({len(files)} ta fayl)" if len(files) > 1 else "") + (" (kechikkan deb belgilandi)" if late else "") + ". O'qituvchi tekshirgach xabar beraman."
     )
     # O'qituvchiga o'zi yuborilmaydi: ishlar «📥 Tekshirilmagan» tugmasi bosilganda ko'rsatiladi.
 
@@ -587,6 +637,7 @@ async def main():
         logging.warning("Buyruqlar ro'yxatini tozalab bo'lmadi")
     await cfg.load(bot)  # ulangan kanal/guruh ID lari admin chatidagi pin qilingan xabardan
     await persist.restore(bot)  # kanaldagi snapshotdan bazani tiklaydi
+    cfg.set_teachers(t["id"] for t in db.list_teachers())  # qo'shimcha o'qituvchilar
     db.init_db()
     webapp.ready.set()  # Mini App API endi bazadan foydalana oladi
     if url:
@@ -599,6 +650,7 @@ async def main():
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(admin_setup.router)
     dp.include_router(stats.router)
+    dp.include_router(feedback.router)
     dp.include_router(router)
     background = [
         asyncio.create_task(keepalive.ping_loop()),

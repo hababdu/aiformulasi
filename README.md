@@ -104,3 +104,14 @@ uchun o'quvchilar guruhga kirganda, yozganda yoki botga `/start` bosganda ro'yxa
 - 8 ta nishon (`badges.py`): Birinchi qadam, Mehnatkash, Mukammal, Seriya, Intizomli, Qaytish, Uchlik, Peshqadam. Profilda (bot va Mini App) ko'rinadi, olinmaganlarida qancha qolgani yoziladi. Yangi nishon olinganda o'quvchiga baho xabari bilan birga xabar boradi.
 - **Haftalik reyting**: dushanbadan (O'zbekiston vaqti) shu hafta topshirilgan va baholangan ishlar bo'yicha. Mini App → Reyting → «Hafta», botda esa «🏆 Reyting» ostida.
 - Har **yakshanba 20:00** dan keyin haftalik natijalar hamma o'quvchilarga bir marta yuboriladi.
+
+## Ko'p fayl, sinflar va o'qituvchilar
+
+- **Ko'p fayl:** o'quvchi bir topshiriqda 5 tagacha rasm/fayl yuboradi (botda albom, Mini App'da bir nechta fayl tanlash). O'qituvchi hammasini ko'radi. O'qituvchi vazifaga ham fayl biriktira oladi (Mini App'da vazifa yaratish/tahrirlash), u o'quvchilarga ham yuboriladi.
+- **Sinflar:** Mini App → O'quvchilar → Sinflar. O'quvchini bosib sinfini tanlang. Vazifa yaratganda «Hamma» yoki bitta sinfni tanlaysiz (botda ham shu savol chiqadi). Sinf vazifasini faqat shu sinf o'quvchilari ko'radi, ularga eslatma ketadi va statistikada ham faqat ular hisoblanadi. Sinfsiz o'quvchilar faqat «hamma uchun» vazifalarni ko'radi. Vazifasi bor sinfni o'chirib bo'lmaydi.
+- **Bir nechta o'qituvchi:** `ADMIN_IDS` dagilar «ega» bo'lib qoladi. Ega Mini App → Sozlamalar → «Qo'shimcha o'qituvchilar» yoki botda `/addteacher @username`, `/removeteacher ID`, `/teachers` bilan o'qituvchi qo'shadi/olib tashlaydi (u avval botga /start bosgan bo'lishi kerak). Qo'shimcha o'qituvchilar bazada saqlanadi. Ular tekshiradi, vazifa beradi, e'lon yuboradi, lekin kanal/guruh sozlamalariga, o'qituvchi qo'shishga va o'qituvchilarning murojaatlariga tegmaydi.
+
+## Muammo va takliflar
+
+- O'quvchi ham, o'qituvchi ham botda «💬 Muammo / taklif» (yoki `/feedback`) orqali yoki Mini App'da (o'quvchi: Profil → «Muammo yoki taklif yuborish», o'qituvchi: Ko'proq) yozadi. Botda skrinshot ham yuborish mumkin. Soatiga 5 tagacha.
+- O'quvchilar murojaati hamma o'qituvchilarga, o'qituvchilarniki esa faqat egalarga boradi. «📬 Murojaatlar» (`/inbox`, Mini App → Ko'proq → Murojaatlar) orqali ko'rib, javob yoziladi: javob yozgan odamga botdan yetib boradi. «Hal qilindi» belgisi ham bor.

@@ -40,7 +40,7 @@ async def run_once(bot: Bot) -> int:
             await asyncio.to_thread(db.set_reminder_flags, t["id"], True, False)
         if not kind:
             continue
-        ids = await asyncio.to_thread(db.users_needing_task, t["id"], db.broadcast_ids(bool(cfg.group_id)))
+        ids = await asyncio.to_thread(db.users_needing_task, t["id"], db.broadcast_ids(bool(cfg.group_id), t["class_id"]))
         if not ids:
             continue
         icon = "🔔" if kind == 1 else "⏰"
