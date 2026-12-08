@@ -655,7 +655,6 @@ async def main():
     background = [
         asyncio.create_task(keepalive.ping_loop()),
         asyncio.create_task(persist.autosave_loop(bot)),
-        asyncio.create_task(archive.report_loop(bot)),
         asyncio.create_task(reminders.reminder_loop(bot)),
     ]
     try:
