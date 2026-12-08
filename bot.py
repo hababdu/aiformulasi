@@ -637,8 +637,8 @@ async def main():
         logging.warning("Buyruqlar ro'yxatini tozalab bo'lmadi")
     await cfg.load(bot)  # ulangan kanal/guruh ID lari admin chatidagi pin qilingan xabardan
     await persist.restore(bot)  # kanaldagi snapshotdan bazani tiklaydi
+    db.init_db()  # eski snapshotda yangi jadvallar yo'q bo'lishi mumkin
     cfg.set_teachers(t["id"] for t in db.list_teachers())  # qo'shimcha o'qituvchilar
-    db.init_db()
     webapp.ready.set()  # Mini App API endi bazadan foydalana oladi
     if url:
         try:  # chatdagi pastki chap «Ilova» tugmasi
